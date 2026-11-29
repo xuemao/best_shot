@@ -1,0 +1,11 @@
+.DS_Store
+xcuserdata/
+DerivedData/
+*.xcuserstate
+.build/
+.swiftpm/
+BestShotCore/.build/
+*.ipa
+*.dSYM.zip
+*.dSYM
+.omo/
