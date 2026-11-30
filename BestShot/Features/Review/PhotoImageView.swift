@@ -98,10 +98,17 @@ struct PhotoImageView: View {
     private func displayStream(_ asset: PHAsset, size: CGSize, network: Bool) -> DisplayStream {
         let mode: PHImageContentMode = contentMode == .fill ? .aspectFill : .aspectFit
         let stream = DisplayStream()
-        let progress: (@MainActor (Double) -> Void)? = network ? { p in downloadProgress = p } : nil
+        var progress: (@MainActor (Double) -> Void)? = nil
+        if network {
+            let progressBinding: Binding<Double?> = $downloadProgress
+            progress = { (p: Double) in progressBinding.wrappedValue = p }
+        }
+        let onResult: @MainActor (ImageLoader.DisplayResult) -> Void = { (result: ImageLoader.DisplayResult) in
+            stream.deliver(result)
+        }
         let requestID = ImageLoader.shared.image(for: asset, targetSize: size, contentMode: mode,
                                                  networkAccessAllowed: network,
-                                                 onResult: { result in stream.deliver(result) },
+                                                 onResult: onResult,
                                                  onProgress: progress)
         stream.onCancel { ImageLoader.shared.cancel(requestID) }
         return stream
