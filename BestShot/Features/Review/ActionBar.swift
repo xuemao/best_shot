@@ -61,6 +61,7 @@ struct ActionBar: View {
                         .frame(height: 44)
                 }
                 .buttonStyle(.borderedProminent)
+                .disabled(!selection.canConfirm(in: batch.photos))
             }
             .font(.body.weight(.semibold))
             .disabled(isWorking)

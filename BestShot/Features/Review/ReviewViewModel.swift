@@ -26,6 +26,8 @@ final class ReviewViewModel {
     private(set) var scanFinished = false
     private(set) var isWorking = false
     private(set) var selection: KeepSelection?
+    /// Index of the photo shown in the main pager (and the viewer); starts on the AI pick.
+    var pageIndex = 0
     var toast: String?
     var errorMessage: String?
 
@@ -47,7 +49,6 @@ final class ReviewViewModel {
         return nil
     }
 
-    var currentBestID: String? { selection?.bestID ?? currentBatch?.bestID }
 
     var dryRun: Bool { env.settings.dryRunDelete }
 
@@ -127,6 +128,7 @@ final class ReviewViewModel {
             let next = queue.removeFirst()
             batchNumber += 1
             selection = KeepSelection(aiBestID: next.bestID)
+            pageIndex = next.photos.firstIndex { $0.id == next.bestID } ?? 0
             phase = .reviewing(next)
         } else if scanFinished {
             phase = .done(summary)
@@ -144,14 +146,9 @@ final class ReviewViewModel {
 
     // MARK: - Actions
 
-    func setBest(_ id: String) {
-        selection?.setBest(id)
-        UISelectionFeedbackGenerator().selectionChanged()
-    }
-
-    /// Mark / unmark a non-best photo to keep as well (§4.2 "Keep too").
+    /// The selector circle on a photo (D11): keep ↔ don't keep.
     func toggleKeep(_ id: String) {
-        selection?.toggleKeep(id)
+        selection?.toggle(id)
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -162,7 +159,7 @@ final class ReviewViewModel {
         let ids = batch.photos.map(\.id)
         pipeline?.noteReviewed(ids)
         await env.history.recordSkip(assetIDs: ids, firstPhotoDate: batch.photos.first?.creationDate ?? .now)
-        await env.history.recordReview(action: "skipped", assetCount: ids.count, chosenID: currentBestID ?? batch.bestID,
+        await env.history.recordReview(action: "skipped", assetCount: ids.count, chosenID: batch.bestID,
                                        aiChosenID: batch.bestID, keptCount: ids.count,
                                        sceneType: batch.sceneType.rawValue, bytesFreed: 0)
         env.historyVersion += 1
@@ -171,12 +168,13 @@ final class ReviewViewModel {
         advance()
     }
 
-    /// Keep the best + extra keeps, delete the rest.
+    /// Keep the selected photos, delete the rest.
     func confirm() async {
-        guard let batch = currentBatch, let selection else { return }
+        guard let batch = currentBatch, let selection, selection.canConfirm(in: batch.photos) else { return }
         let deletable = selection.toDelete(in: batch.photos).map(\.id)
-        await finishBatch(batch, deleting: deletable, action: "confirmed", chosenID: selection.bestID,
-                          keptCount: selection.keptIDs.count, deleteAll: false)
+        await finishBatch(batch, deleting: deletable, action: "confirmed",
+                          chosenID: selection.chosenID(in: batch.photos) ?? "",
+                          keptCount: selection.keptIndexes(in: batch.photos).count, deleteAll: false)
     }
 
     /// Delete every photo in the batch, including the best (D9). Photos that can't be deleted stay.

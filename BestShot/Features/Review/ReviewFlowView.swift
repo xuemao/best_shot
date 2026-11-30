@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import BestShotCore
 
 /// The review session (scan pipeline) is owned by HomeView and lives until the user navigates back,
@@ -8,17 +9,14 @@ struct ReviewFlowView: View {
     let model: ReviewViewModel
 
     @Environment(AppEnvironment.self) private var env
-    @State private var viewer: ViewerTarget?
-
-    struct ViewerTarget: Identifiable {
-        let index: Int
-        var id: Int { index }
-    }
+    @State private var showViewer = false
 
     var body: some View {
         content(model)
             .toast(Binding(get: { model.toast }, set: { model.toast = $0 }))
             .navigationBarTitleDisplayMode(.inline)
+            // Left/right swipes page through photos; leaving the review needs the Back button (D11).
+            .background(BackSwipeDisabler())
     }
 
     @ViewBuilder
@@ -44,11 +42,9 @@ struct ReviewFlowView: View {
         } message: {
             Text(model.errorMessage ?? "")
         }
-        .fullScreenCover(item: $viewer) { target in
-            if let batch = model.currentBatch, let selection = model.selection {
-                PhotoViewer(batch: batch, startIndex: target.index, selection: selection,
-                            showInfo: env.settings.showInfoPanel,
-                            onSetBest: { model.setBest($0) }, onToggleKeep: { model.toggleKeep($0) })
+        .fullScreenCover(isPresented: $showViewer) {
+            if let batch = model.currentBatch {
+                PhotoViewer(batch: batch, model: model, showInfo: env.settings.showInfoPanel)
             }
         }
     }
@@ -74,15 +70,17 @@ struct ReviewFlowView: View {
     @ViewBuilder
     private func reviewing(_ batch: AnalyzedBatch, model: ReviewViewModel) -> some View {
         let selection = model.selection ?? KeepSelection(aiBestID: batch.bestID)
-        let bestID = selection.bestID
-        ThumbnailStrip(batch: batch, selection: selection,
-                       onTap: { viewer = ViewerTarget(index: $0) },
-                       onSetBest: { model.setBest($0) },
-                       onToggleKeep: { model.toggleKeep($0) })
+        let page = Binding(get: { model.pageIndex }, set: { model.pageIndex = $0 })
+        ThumbnailStrip(batch: batch, selection: selection, pageIndex: model.pageIndex,
+                       onSelectPage: { index in withAnimation { model.pageIndex = index } })
         Divider()
-        BestPhotoCard(batch: batch, selection: selection, dryRun: model.dryRun) {
-            if let i = batch.photos.firstIndex(where: { $0.id == bestID }) { viewer = ViewerTarget(index: i) }
-        }
+        ReviewPager(batch: batch, selection: selection, dryRun: model.dryRun, pageIndex: page,
+                    onToggleKeep: { model.toggleKeep($0) },
+                    onOpenViewer: { index in
+                        model.pageIndex = index
+                        showViewer = true
+                    })
+            .id(batch.id)
         Divider()
         ActionBar(batch: batch, selection: selection, isWorking: model.isWorking,
                   onSkip: { Task { await model.skip() } },
@@ -112,5 +110,32 @@ private struct StatusView: View {
             Spacer()
         }
         .frame(maxWidth: .infinity)
+    }
+}
+
+/// Turns off the navigation back-swipe while the review screen is visible (D11), restoring it after.
+/// iOS 26 has two: the edge swipe and the full-screen content swipe.
+private struct BackSwipeDisabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        private weak var nav: UINavigationController?
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            nav = navigationController ?? parent?.navigationController
+            setEnabled(false)
+        }
+
+        override func viewWillDisappear(_ animated: Bool) {
+            super.viewWillDisappear(animated)
+            setEnabled(true)
+        }
+
+        private func setEnabled(_ enabled: Bool) {
+            nav?.interactivePopGestureRecognizer?.isEnabled = enabled
+            nav?.interactiveContentPopGestureRecognizer?.isEnabled = enabled
+        }
     }
 }

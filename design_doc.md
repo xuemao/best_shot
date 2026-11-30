@@ -1,6 +1,6 @@
 # Best Shot Picker: Product and Technical Design Doc
 
-**Version:** 1.4 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
+**Version:** 1.5 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
 **Status:** Ready for implementation
 
 > **Before you start:** The model and framework research in this doc comes from the author's knowledge, not a live web survey. Check items marked **⚠️ Verify** against current Apple docs and Hugging Face before you build. The core design uses stable Apple frameworks (PhotoKit, Vision, Core Image, Accelerate), so the risk is low.
@@ -8,6 +8,11 @@
 ---
 
 ## 0. Changelog and decisions
+
+### v1.5 changes
+| # | Decision | Effect on the design |
+|---|---|---|
+| D11 | **Swipe through photos in the main review screen; one keep selector per photo.** Replaces the separate "Set as best" and "Keep this too" buttons. | The big photo area becomes a swipeable pager over all photos, starting on the AI pick (§4.2). Each photo has a Photos-style selection circle in its top-right corner: empty = will be deleted, ✓ = will be kept. Only the AI pick starts selected. The viewer has a single selector in its bottom-right corner (§4.3). Left/right swipes never leave the review; only the Back button does. Supersedes the D6 controls (keeping several photos still works) and the "current best" override. |
 
 ### v1.4 changes
 | # | Decision | Effect on the design |
@@ -23,7 +28,7 @@
 ### v1.2 changes
 | # | Decision | Effect on the design |
 |---|---|---|
-| D6 | **Keep more than one photo per batch.** Besides the best photo, you can mark any other photos "Keep this too". | New "Keep this too" control in the viewer and thumbnail long-press menu; green ✓ badge on extra keeps; Confirm deletes only photos that aren't kept (§4.2, §4.3, §7.11). Extra keeps don't change the AI pick or its reason. |
+| D6 | *(Controls superseded by D11.)* **Keep more than one photo per batch.** Besides the best photo, you can mark any other photos "Keep this too". | New "Keep this too" control in the viewer and thumbnail long-press menu; green ✓ badge on extra keeps; Confirm deletes only photos that aren't kept (§4.2, §4.3, §7.11). Extra keeps don't change the AI pick or its reason. |
 | D7 | Default similarity threshold **T = 0.5** (was a 0.35–0.5 guess) | Chosen from real use on an iPhone 17 Pro Max: 0.45 split one 7-photo scene into 4 + 3. Still tunable in Debug and the Calibration tool (§7.7). |
 
 ### v1.1 changes
@@ -110,20 +115,20 @@ TabView
 │          3:42 PM            │
 │          Batch 4 · 5 photos │  ← subtitle (small)
 ├─────────────────────────────┤
-│ ┌──┐┌──┐┌──┐┌──┐┌──┐        │  ← horizontal ScrollView, FIXED height (~110pt)
-│ │  ││★ ││  ││  ││ ✓│  →     │     ★ + accent border = current best
-│ └──┘└──┘└──┘└──┘└──┘        │     ✓ + green border = also keep
-│  1   2   3   4  5·keep      │  ← 1-based index below each thumbnail
+│ ┌──┐┏━━┓┌──┐┌──┐┌──┐        │  ← thumbnail strip, FIXED height (~110pt)
+│ │ ◯││✨✓│ ◯││ ◯││ ✓│  →     │     small selector = kept or not; bold frame =
+│ └──┘┗━━┛└──┘└──┘└──┘        │     photo on screen; ✨ = AI pick
+│  1  [2]  3   4   5          │  ← 1-based index; tap → jump the pager there
 ├─────────────────────────────┤
-│     ┌─────────────────┐     │
-│     │                 │     │  ← current best photo, large, aspect-fit
-│     │   BEST PHOTO    │     │     tap → full-screen viewer
-│     │                 │     │
-│     └─────────────────┘     │
+│ ┌─────────────────────────┐ │
+│ │2 / 5 ✨AI pick       (✓)│ │  ← selector circle, top-right: tap to toggle keep
+│ │                         │ │
+│ │   ‹ swipe ›  PHOTO 2    │ │  ← pager: swipe left/right through ALL photos
+│ │                         │ │     tap → full-screen viewer
+│ └─────────────────────────┘ │
 │   ✨ AI pick: Photo 2        │
 │   Everyone's eyes are open  │  ← reason (1–2 lines)
-│   (blinks in 1 and 4), and  │
-│   it's the sharpest shot.   │
+│   (blinks in 1 and 4).      │
 ├─────────────────────────────┤
 │ [Skip][Delete all][Keep #2 &│  ← action bar (D9)
 │                   #5, del 3]│
@@ -134,47 +139,47 @@ TabView
 - Shows the date and time of the first photo in the batch, in the local format (for example "Sat, Nov 28, 2026 · 3:42 PM").
 - Subtitle: "Batch N · K photos", or "Batch N · scanning…" while scanning continues. There's no total, because the total isn't known until scanning finishes.
 
+**Two kinds of controls (D11).** Per-photo choices (keep / don't keep) use a selection circle drawn *on* the photo, like selecting photos in the Photos app. Batch decisions (Skip, Delete all, Confirm) are regular buttons in the action bar at the bottom. The two never look alike.
+
 **Thumbnail strip**
 - Horizontal `ScrollView` with a fixed height (80×80pt thumbnail + index label ≈ 110pt). The layout never jumps.
 - 1-based index below each thumbnail, in capture order.
-- ★ badge and 3pt accent-colored border on the current best (AI pick by default; moves when you override). The AI's original suggestion stays visible in the text under the large photo.
-- Extra keeps (D6): green ✓ badge, 3pt green border, and "N · keep" under the thumbnail. Photos that will be deleted are slightly dimmed.
-- Tapping opens the full-screen viewer at that photo.
-- Long-pressing a non-best photo shows "Set as best" and "Keep this too" (or "Don't keep" if it's already kept).
-- Auto-scrolls so the current best is visible.
+- Each thumbnail shows a small, non-interactive selector circle in its bottom-right corner (✓ kept, ◯ not kept). Photos that will be deleted are dimmed.
+- ✨ badge on the AI pick.
+- A bold frame and bold index mark the photo currently shown in the pager.
+- Tapping a thumbnail jumps the pager to that photo. Auto-scrolls to keep the on-screen photo visible.
 
-**Best photo area**
-- Shows the current best (the AI's pick by default, or yours after an override). Aspect-fit, filling the remaining vertical space.
-- Tapping opens the full-screen viewer.
+**Photo pager (main area)**
+- Swipe left/right to go to the next/previous photo in the batch. You can review every photo without opening the full-screen viewer.
+- Opens on the AI pick.
+- Each photo is aspect-fit, filling the remaining vertical space, with:
+  - **Selector circle, top-right** (34pt, 54pt tap target): empty circle = will be deleted; filled accent circle with ✓ = will be kept. Tap to toggle.
+  - A small label, top-left: "2 / 5", "✨ AI pick" on the AI's choice, ♥ on Favorites.
+- Tapping the photo opens the full-screen viewer at the same photo.
+- **Back navigation:** in the review screen, the left/right swipe is reserved for paging, so iOS's swipe-back gesture (edge and full-screen) is turned off. The only way out is the **‹ Back** button.
 - If analysis isn't finished yet (rare, because the pipeline works ahead), show a shimmer and "Analyzing…".
 
 **Reason text**
-- One or two short sentences comparing the pick to the others (§7.5, §7.6).
+- Below the pager. One or two short sentences explaining the AI pick (§7.5, §7.6). It always describes the AI pick, whichever photo is on screen.
 - If confidence is low, show a "Close call: photos 2 and 3 are very similar" label.
-- After an override: "You picked photo 3 (AI suggested 2)."
-- If there are extra keeps: a green line "Also keeping photos 4 and 5".
 
-**Overriding the pick**
-- "⭐ Set as best" in the full-screen viewer (primary), or long-press a thumbnail.
-- Making a photo the best removes it from extra keeps. The previous best is **not** kept automatically; mark it "Keep this too" if you want it.
-- The large photo, border and Confirm label update right away.
-- Overrides are logged locally (`ReviewRecord`) for tuning later.
-
-**Keeping more than one photo (D6)**
-- Any photo other than the best can be marked "Keep this too", from the viewer (primary) or the thumbnail long-press menu. Tap again to undo.
-- The best photo is always kept, so its "Keep this too" control is disabled ("Always kept").
-- Extra keeps are per batch and reset when you move to the next batch.
-- They don't change the AI pick, the score or the reason text.
+**Keep selection (D11, replaces the D6 controls)**
+- When a batch opens, only the AI pick is selected. Every other photo starts unselected (will be deleted).
+- Tap any photo's selector to keep or un-keep it. Any number of photos can be kept, including none.
+- The AI pick can be un-selected like any other photo. There's no separate "best" choice anymore: the AI pick is just the default selection.
+- The selection is per batch and resets for the next batch. It doesn't change the AI pick, the score or the reason text.
+- Changes are logged locally (`ReviewRecord`) for tuning: `chosenID` is the AI pick if it was kept, otherwise the first kept photo.
 
 **Action bar.** Three buttons, left to right: Skip · Delete all · Confirm. Each action moves to the next batch.
 - **Skip** (secondary style): no change to the photo library. The batch is **remembered as skipped** and isn't shown in later runs (§7.9).
-- **Delete all** (red bordered, middle, D9): deletes every photo in the batch, including the best and any extra keeps. For batches where none of the shots is worth keeping.
+- **Delete all** (red bordered, middle, D9): deletes every photo in the batch, whatever is selected. For batches where none of the shots is worth keeping.
   - Same flow as Confirm: one iOS system prompt; cancelling it stays on the batch and records nothing; respects dry run; deleted photos go to Recently Deleted.
   - Photos that can't be deleted (synced from a computer) stay and are remembered as kept (D8). Disabled if no photo in the batch can be deleted.
   - Toast: "Deleted all 6 photos · Recover in Photos › Recently Deleted" (or "Dry run: would delete all 6 photos").
   - Logged as a `ReviewRecord` with action `deletedAll` and no chosen photo; it doesn't count toward AI agreement.
-- **Confirm** (primary style): the label says what will happen. It deletes every photo in the batch that isn't kept (the best plus any extra keeps).
+- **Confirm** (primary style): the label says what will happen. It deletes every photo in the batch that isn't selected.
   - Labels: "Keep #2, delete 4" · "Keep #2 & #5, delete 3" · "Keep #1, #3 & #5, delete 3" · "Keep 4 photos, delete 2" (4+ kept) · "Keep all" (nothing to delete).
+  - If no photo is selected, Confirm is disabled and reads "Select photos to keep". Use **Delete all** to remove the whole batch.
   - If nothing would be deleted, Confirm doesn't show a system prompt. It just records the batch as confirmed and moves on, with the toast "Kept all N photos".
   - iOS **always** shows its own confirmation dialog, **once per batch** (decision D2). If you cancel it, stay on the same batch and record nothing.
   - Deleted photos go to **Recently Deleted** for about 30 days. iCloud Photos syncs the deletion to other devices and to Shared Library members (accepted, D4).
@@ -196,11 +201,10 @@ TabView
 
 #### 4.3 Full-screen photo viewer
 - Black background, pinch or double-tap to zoom, swipe left/right between photos in the batch, swipe down to dismiss.
-- Top: "2 / 5" and a close (✕) button.
-- Top: next to "2 / 5", a "★ Best" or "✓ Keeping" tag for the photo on screen.
-- Bottom, two buttons side by side:
-  - "◯ Keep this too" (secondary), which toggles to "✓ Keeping" (green). Disabled with "Always kept" on the best photo.
-  - "⭐ Set as best" (primary), showing "✓ Current best" when this photo is already the pick.
+- Opens at the photo you tapped and shares the position with the main pager: closing the viewer leaves the pager on the photo you were last looking at.
+- Top: "2 / 5", "✨ AI pick" on the AI's choice, and a close (✕) button.
+- **Bottom-right: one selector circle** (40pt), the same control as in the main screen (D11). Tap to keep / un-keep the photo on screen. It stays in sync with the main screen.
+- No other buttons.
 - Optional: an info panel with signal scores ("Eyes open: 3/3 · Sharpness: high").
 - Loads full resolution (iCloud download allowed). Shows the cached thumbnail while it loads.
 
@@ -251,6 +255,8 @@ TabView
 | Screenshots | Excluded (`mediaSubtypes.photoScreenshot`) |
 | Burst photos | Include all frames (`includeAllBurstAssets`). The same burst ID always means the same batch. |
 | Live Photos | Treated as stills. Deleting removes the whole Live Photo. |
+| Swipe-back gesture in the review screen (D11) | Disabled; left/right swipes page through photos. Leave with the Back button. Re-enabled on other screens. |
+| No photo selected | Confirm is disabled ("Select photos to keep"); Skip and Delete all still work |
 | Favorite among the photos to be deleted | The Confirm area shows a warning line: "Photo 3 is a Favorite and will be deleted". A favorite also gets a small score boost. |
 | Edited photos | Treated normally. Small score boost. |
 | Shared Library photos | Treated like any other photo. Deletion is allowed (D4). |
@@ -678,7 +684,7 @@ hide(batch B) ⇔ every asset in B is in reviewed
     var assetCount: Int
     var chosenID: String
     var aiChosenID: String
-    var keptCount: Int              // best + extra keeps (D6); = assetCount for skipped
+    var keptCount: Int              // photos kept (D6/D11); = assetCount for skipped
     var sceneType: String
     var bytesFreedEstimate: Int64
 }
@@ -687,7 +693,7 @@ hide(batch B) ⇔ every asset in B is in reviewed
 #### 7.11 Deletion
 
 ```swift
-// KeepSelection (BestShotCore): bestID + extraKeepIDs; toDelete = photos not kept and canDelete.
+// KeepSelection (BestShotCore): keptIDs (starts as [aiBestID]); toDelete = photos not kept and canDelete.
 func delete(_ ids: [String]) async throws -> Int {
     guard !ids.isEmpty else { return 0 }            // "Keep all": no system prompt
     let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
@@ -757,12 +763,11 @@ let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
     enum Phase { case scanning(ScanProgress), reviewing(AnalyzedBatch),
                  waitingForMore(ScanProgress), done(Summary), error(String) }
     var phase: Phase = .scanning(.zero)
-    var selection: KeepSelection?        // bestID + extraKeepIDs, reset per batch (D6)
-    var currentBestID: String? { selection?.bestID ?? currentBatch?.bestID }
+    var selection: KeepSelection?        // keptIDs, starts as [AI pick], reset per batch (D11)
+    var pageIndex: Int                   // photo shown in the pager and viewer (D11)
 
     func start(since: Date?)
-    func setBest(_ id: String)
-    func toggleKeep(_ id: String)    // "Keep this too" (D6)
+    func toggleKeep(_ id: String)    // selector circle (D11)
     func skip() async        // history.recordSkip + ReviewRecord → advance
     func confirm() async     // delete → on success record → advance; on cancel stay
 }
@@ -807,13 +812,13 @@ let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
 - **Reasoner:** Foundation Models unavailable or timing out → template is used.
 - **Fixture sets:** group-with-blink, portrait smile vs neutral, blurry vs sharp, overexposed, tilted landscape, pet, document, burst, "two scenes 30 s apart" (must split), "same scene 70 s apart" (must split, per the 60 s rule).
 - **Integration:** a mock `AssetSource` feeds the pipeline, then check the expected batches, picks and hidden counts.
-- **Keep selection (D6):** default keeps only the AI pick; extra keeps are excluded from deletion; toggling the best is a no-op; setting an extra keep as best removes it from extras; the previous best isn't kept automatically; Confirm labels; undeletable photos aren't counted.
-- **UI tests:** skip, confirm, delete all (incl. cancel and an undeletable photo), image load failure → retry placeholder, cancel the system prompt, override, keep-too (viewer and long-press), "Keep all" confirm without a prompt, done state, permission denied, Me tab clear flow.
+- **Keep selection (D11):** default keeps only the AI pick; toggling adds/removes; the AI pick can be un-selected; nothing selected → Confirm disabled; chosenID; Confirm labels; undeletable photos aren't counted.
+- **UI tests:** skip, confirm, delete all (incl. cancel and an undeletable photo), image load failure → retry placeholder, cancel the system prompt, swipe paging (no swipe-back), selector toggle in pager and viewer stays in sync, thumbnail tap jumps the pager, "Keep all" confirm without a prompt, done state, permission denied, Me tab clear flow.
 
 #### 9.3 Calibration tool (Debug)
 - Shows consecutive photo pairs with gap and distance. Tag them same/different, export CSV, and pick T by best F1.
 - Per-batch signal breakdown explains each pick.
-- AI agreement rate (confirmations without an override ÷ all confirmations).
+- AI agreement rate (confirmations where the AI pick was kept ÷ all confirmations).
 
 #### 9.4 Success metrics
 - Time to first batch < 3 s
