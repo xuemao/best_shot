@@ -1,6 +1,6 @@
 # Best Shot Picker: Product and Technical Design Doc
 
-**Version:** 1.3 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
+**Version:** 1.4 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
 **Status:** Ready for implementation
 
 > **Before you start:** The model and framework research in this doc comes from the author's knowledge, not a live web survey. Check items marked **⚠️ Verify** against current Apple docs and Hugging Face before you build. The core design uses stable Apple frameworks (PhotoKit, Vision, Core Image, Accelerate), so the risk is low.
@@ -8,6 +8,12 @@
 ---
 
 ## 0. Changelog and decisions
+
+### v1.4 changes
+| # | Decision | Effect on the design |
+|---|---|---|
+| D9 | **"Delete all" button** between Skip and Confirm: deletes every photo in the batch, including the best. | Action bar becomes Skip · Delete all · Confirm (§4.2). Same single system prompt, dry run, cancel handling and Recently Deleted safety net as Confirm. Photos that can't be deleted stay and are remembered as kept (D8). Logged as `deletedAll`. |
+| D10 | **Images never spin forever.** | If a photo can't be loaded (iCloud download fails, asset gone, timeout after 45 s), the view falls back to a small local version, then to a "Tap to retry" placeholder, and logs the PhotoKit error (§7.8). |
 
 ### v1.3 changes
 | # | Decision | Effect on the design |
@@ -119,8 +125,8 @@ TabView
 │   (blinks in 1 and 4), and  │
 │   it's the sharpest shot.   │
 ├─────────────────────────────┤
-│  [   Skip   ] [Keep #2 & #5,│  ← action bar
-│               delete 3  ]   │
+│ [Skip][Delete all][Keep #2 &│  ← action bar (D9)
+│                   #5, del 3]│
 └─────────────────────────────┘
 ```
 
@@ -160,8 +166,13 @@ TabView
 - Extra keeps are per batch and reset when you move to the next batch.
 - They don't change the AI pick, the score or the reason text.
 
-**Action bar.** Each action moves to the next batch.
+**Action bar.** Three buttons, left to right: Skip · Delete all · Confirm. Each action moves to the next batch.
 - **Skip** (secondary style): no change to the photo library. The batch is **remembered as skipped** and isn't shown in later runs (§7.9).
+- **Delete all** (red bordered, middle, D9): deletes every photo in the batch, including the best and any extra keeps. For batches where none of the shots is worth keeping.
+  - Same flow as Confirm: one iOS system prompt; cancelling it stays on the batch and records nothing; respects dry run; deleted photos go to Recently Deleted.
+  - Photos that can't be deleted (synced from a computer) stay and are remembered as kept (D8). Disabled if no photo in the batch can be deleted.
+  - Toast: "Deleted all 6 photos · Recover in Photos › Recently Deleted" (or "Dry run: would delete all 6 photos").
+  - Logged as a `ReviewRecord` with action `deletedAll` and no chosen photo; it doesn't count toward AI agreement.
 - **Confirm** (primary style): the label says what will happen. It deletes every photo in the batch that isn't kept (the best plus any extra keeps).
   - Labels: "Keep #2, delete 4" · "Keep #2 & #5, delete 3" · "Keep #1, #3 & #5, delete 3" · "Keep 4 photos, delete 2" (4+ kept) · "Keep all" (nothing to delete).
   - If nothing would be deleted, Confirm doesn't show a system prompt. It just records the batch as confirmed and moves on, with the toast "Kept all N photos".
@@ -179,6 +190,7 @@ TabView
 | Finished | Thumbnails and best photo are replaced by a summary: "All done! 🎉 Reviewed 12 batches · deleted 38 photos · ~410 MB freed · 5 previously skipped batches hidden" + "Back to Home" |
 | No batches found | "No new similar photo groups since <date>." If some batches were hidden: "(5 previously skipped batches hidden; you can reset this in Me)" |
 | Error loading one photo | Skip that photo silently and log it. If a whole batch fails, skip it automatically without recording it as skipped. |
+| Thumbnail or best photo can't be displayed (D10) | Never an endless spinner: after a failure or 45 s, try a small local version; if that also fails, show "Tap to retry". The PhotoKit error is logged. |
 
 **Leaving mid-flow.** Back stops the pipeline. The current batch is **not** recorded as skipped. Cached features make the next run fast.
 
@@ -576,6 +588,11 @@ close(current) at end
   - screen size for the best-photo card
   - `PHImageManagerMaximumSize` for the zoomed viewer
 - Prefetch thumbnails and card images for the next batch during review.
+- **Display loading never hangs (D10).** Every display request ends in an image or a visible failure:
+  1. Request the target size with network access (opportunistic: a degraded preview shows first). The final callback is always handled, including `image == nil` with `PHImageErrorKey`, cancellation and `PHImageResultIsInCloudKey`.
+  2. On failure or after 45 s: request a 240px version without network access (local derivative).
+  3. If there's still no image: "Tap to retry" placeholder. Log the asset ID, the error and whether network was allowed.
+  - Likely causes: iCloud-only originals ("Optimize iPhone Storage") with no usable network (cellular data off for Photos, Low Power Mode, throttling), or assets deleted on another device after the scan.
 - Pass the correct `CGImagePropertyOrientation` to every Vision and CIDetector call. Wrong orientation is a common cause of missed faces.
 
 #### 7.9 Skip and kept memory (decisions D3, D8)
@@ -657,7 +674,7 @@ hide(batch B) ⇔ every asset in B is in reviewed
 
 @Model final class ReviewRecord {   // analytics / tuning
     var date: Date
-    var action: String              // "skipped" | "confirmed"
+    var action: String              // "skipped" | "confirmed" | "deletedAll" (D9)
     var assetCount: Int
     var chosenID: String
     var aiChosenID: String
@@ -791,7 +808,7 @@ let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
 - **Fixture sets:** group-with-blink, portrait smile vs neutral, blurry vs sharp, overexposed, tilted landscape, pet, document, burst, "two scenes 30 s apart" (must split), "same scene 70 s apart" (must split, per the 60 s rule).
 - **Integration:** a mock `AssetSource` feeds the pipeline, then check the expected batches, picks and hidden counts.
 - **Keep selection (D6):** default keeps only the AI pick; extra keeps are excluded from deletion; toggling the best is a no-op; setting an extra keep as best removes it from extras; the previous best isn't kept automatically; Confirm labels; undeletable photos aren't counted.
-- **UI tests:** skip, confirm, cancel the system prompt, override, keep-too (viewer and long-press), "Keep all" confirm without a prompt, done state, permission denied, Me tab clear flow.
+- **UI tests:** skip, confirm, delete all (incl. cancel and an undeletable photo), image load failure → retry placeholder, cancel the system prompt, override, keep-too (viewer and long-press), "Keep all" confirm without a prompt, done state, permission denied, Me tab clear flow.
 
 #### 9.3 Calibration tool (Debug)
 - Shows consecutive photo pairs with gap and distance. Tag them same/different, export CSV, and pick T by best F1.

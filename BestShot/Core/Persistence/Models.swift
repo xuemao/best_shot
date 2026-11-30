@@ -68,7 +68,7 @@ final class CachedFeature {
 @Model
 final class ReviewRecord {
     var date: Date
-    var action: String              // "skipped" | "confirmed"
+    var action: String              // "skipped" | "confirmed" | "deletedAll"
     var assetCount: Int
     var chosenID: String
     var aiChosenID: String

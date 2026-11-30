@@ -171,46 +171,63 @@ final class ReviewViewModel {
         advance()
     }
 
+    /// Keep the best + extra keeps, delete the rest.
     func confirm() async {
-        guard let batch = currentBatch, let selection, !isWorking else { return }
+        guard let batch = currentBatch, let selection else { return }
+        let deletable = selection.toDelete(in: batch.photos).map(\.id)
+        await finishBatch(batch, deleting: deletable, action: "confirmed", chosenID: selection.bestID,
+                          keptCount: selection.keptIDs.count, deleteAll: false)
+    }
+
+    /// Delete every photo in the batch, including the best (D9). Photos that can't be deleted stay.
+    func deleteAll() async {
+        guard let batch = currentBatch else { return }
+        let deletable = batch.photos.filter(\.canDelete).map(\.id)
+        await finishBatch(batch, deleting: deletable, action: "deletedAll", chosenID: "",
+                          keptCount: batch.photos.count - deletable.count, deleteAll: true)
+    }
+
+    /// Shared by Confirm and Delete all: one system prompt, then record and advance.
+    /// On cancel, stay on this batch and record nothing (§4.2).
+    private func finishBatch(_ batch: AnalyzedBatch, deleting deletable: [String], action: String,
+                             chosenID: String, keptCount: Int, deleteAll: Bool) async {
+        guard !isWorking else { return }
         isWorking = true
         defer { isWorking = false }
-        let deletable = selection.toDelete(in: batch.photos).map(\.id)
         let keptIDs = batch.photos.map(\.id).filter { !deletable.contains($0) }
-        let keptCount = selection.keptIDs.count
+        let dryRun = env.settings.dryRunDelete
         do {
-            let outcome = try await DeletionService.delete(deletable, dryRun: env.settings.dryRunDelete)
-            switch outcome {
+            switch try await DeletionService.delete(deletable, dryRun: dryRun) {
             case .cancelled:
-                return   // stay on this batch, record nothing (§4.2)
+                return
             case .deleted(let count, let bytes):
-                if !env.settings.dryRunDelete { await env.cache.remove(deletable) }
+                if !dryRun { await env.cache.remove(deletable) }
                 // Everything left in the batch was reviewed; don't ask about it again (D8).
-                await env.history.recordKept(assetIDs: keptIDs)
-                pipeline?.noteReviewed(keptIDs)
+                if !keptIDs.isEmpty {
+                    await env.history.recordKept(assetIDs: keptIDs)
+                    pipeline?.noteReviewed(keptIDs)
+                }
                 env.historyVersion += 1
-                await env.history.recordReview(action: "confirmed", assetCount: batch.photos.count,
-                                               chosenID: selection.bestID, aiChosenID: batch.bestID,
-                                               keptCount: keptCount, sceneType: batch.sceneType.rawValue,
-                                               bytesFreed: bytes)
+                await env.history.recordReview(action: action, assetCount: batch.photos.count, chosenID: chosenID,
+                                               aiChosenID: batch.bestID, keptCount: keptCount,
+                                               sceneType: batch.sceneType.rawValue, bytesFreed: bytes)
                 summary.reviewed += 1
                 summary.deleted += count
                 summary.bytesFreed += bytes
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-                let noun = count == 1 ? "photo" : "photos"
-                if count == 0 {
-                    toast = "Kept all \(keptCount) photos"
-                } else {
-                    toast = env.settings.dryRunDelete
-                        ? "Dry run: would delete \(count) \(noun)"
-                        : "Deleted \(count) \(noun) · Recover in Photos › Recently Deleted"
-                }
+                toast = Self.toastText(deleted: count, kept: keptCount, deleteAll: deleteAll, dryRun: dryRun)
                 pipeline?.batchConsumed()
                 advance()
             }
         } catch {
             errorMessage = "Couldn't delete: \(error.localizedDescription)"
         }
+    }
+
+    private static func toastText(deleted: Int, kept: Int, deleteAll: Bool, dryRun: Bool) -> String {
+        if deleted == 0 { return "Kept all \(kept) photos" }
+        let what = deleteAll && kept == 0 ? "all \(deleted) photos" : "\(deleted) \(deleted == 1 ? "photo" : "photos")"
+        return dryRun ? "Dry run: would delete \(what)" : "Deleted \(what) · Recover in Photos › Recently Deleted"
     }
 
     private func saveLastRun() {

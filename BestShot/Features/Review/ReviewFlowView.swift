@@ -86,6 +86,7 @@ struct ReviewFlowView: View {
         Divider()
         ActionBar(batch: batch, selection: selection, isWorking: model.isWorking,
                   onSkip: { Task { await model.skip() } },
+                  onDeleteAll: { Task { await model.deleteAll() } },
                   onConfirm: { Task { await model.confirm() } })
     }
 }

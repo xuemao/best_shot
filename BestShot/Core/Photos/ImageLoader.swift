@@ -13,7 +13,10 @@ final class ImageLoader: @unchecked Sendable {
         static let thumbnail = CGSize(width: 240, height: 240)
     }
 
-    struct LoadError: Error {}
+    enum LoadError: Error {
+        case noImage
+        case iCloudOnly        // original is only in iCloud and network access wasn't allowed
+    }
 
     let manager = PHCachingImageManager()
 
@@ -42,7 +45,7 @@ final class ImageLoader: @unchecked Sendable {
                     if let image {
                         once.resume(.success(image))
                     } else {
-                        once.resume(.failure(info?[PHImageErrorKey] as? Error ?? LoadError()))
+                        once.resume(.failure(info?[PHImageErrorKey] as? Error ?? LoadError.noImage))
                     }
                 }
                 once.setCancel { manager.cancelImageRequest(id) }
@@ -55,27 +58,43 @@ final class ImageLoader: @unchecked Sendable {
             once.cancelRequest()
             once.resume(.failure(CancellationError()))
         }
-        guard let cg = image.cgImage else { throw LoadError() }
+        guard let cg = image.cgImage else { throw LoadError.noImage }
         return (cg, CGImagePropertyOrientation(image.imageOrientation))
     }
 
-    /// UIImage for display. Delivers a fast degraded image first when available, then the final one.
+    struct DisplayResult: @unchecked Sendable {
+        let image: UIImage?
+        let isFinal: Bool
+        let error: Error?
+    }
+
+    /// UIImage for display. Delivers a fast degraded image first when available, then a final result.
+    /// The final result is always delivered, with `image == nil` and the PhotoKit error when loading fails.
     func image(for asset: PHAsset, targetSize: CGSize, contentMode: PHImageContentMode = .aspectFit,
-               onUpdate: @escaping @MainActor (UIImage, _ isFinal: Bool) -> Void,
+               networkAccessAllowed: Bool = true,
+               onResult: @escaping @MainActor (DisplayResult) -> Void,
                onProgress: (@MainActor (Double) -> Void)? = nil) -> PHImageRequestID {
         let options = PHImageRequestOptions()
-        options.isNetworkAccessAllowed = true
+        options.isNetworkAccessAllowed = networkAccessAllowed
         options.deliveryMode = .opportunistic
         options.resizeMode = .fast
         if let onProgress {
-            options.progressHandler = { progress, _, _, _ in
+            options.progressHandler = { progress, error, _, _ in
+                if let error { print("iCloud download error for \(asset.localIdentifier): \(error)") }
                 Task { @MainActor in onProgress(progress) }
             }
         }
         return manager.requestImage(for: asset, targetSize: targetSize, contentMode: contentMode, options: options) { image, info in
-            guard let image else { return }
             let degraded = (info?[PHImageResultIsDegradedKey] as? Bool) ?? false
-            Task { @MainActor in onUpdate(image, !degraded) }
+            let cancelled = (info?[PHImageCancelledKey] as? Bool) ?? false
+            let inCloud = (info?[PHImageResultIsInCloudKey] as? Bool) ?? false
+            var error = info?[PHImageErrorKey] as? Error
+            if image == nil, error == nil {
+                error = cancelled ? CancellationError() as Error
+                    : inCloud ? LoadError.iCloudOnly : LoadError.noImage
+            }
+            let result = DisplayResult(image: image, isFinal: !degraded || image == nil, error: error)
+            Task { @MainActor in onResult(result) }
         }
     }
 

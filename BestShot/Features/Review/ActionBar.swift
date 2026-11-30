@@ -1,13 +1,16 @@
 import SwiftUI
 import BestShotCore
 
-/// Skip / Confirm buttons with the favorite and can't-delete notes (§4.2, §5).
+/// Skip / Delete all / Confirm buttons with the favorite and can't-delete notes (§4.2, §5).
 struct ActionBar: View {
     let batch: AnalyzedBatch
     let selection: KeepSelection
     let isWorking: Bool
     let onSkip: () -> Void
+    let onDeleteAll: () -> Void
     let onConfirm: () -> Void
+
+    private var anyDeletable: Bool { batch.photos.contains(where: \.canDelete) }
 
     private var notKept: [PhotoItem] { batch.photos.filter { !selection.isKept($0.id) } }
     private var deletable: [PhotoItem] { selection.toDelete(in: batch.photos) }
@@ -29,20 +32,31 @@ struct ActionBar: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            HStack(spacing: 12) {
+            HStack(spacing: 8) {
                 Button(action: onSkip) {
                     Text("Skip")
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(minWidth: 64)
+                        .frame(height: 44)
+                }
+                .buttonStyle(.bordered)
+
+                Button(role: .destructive, action: onDeleteAll) {
+                    Text("Delete all")
                         .lineLimit(1)
                         .fixedSize()
                         .frame(minWidth: 88)
                         .frame(height: 44)
                 }
                 .buttonStyle(.bordered)
+                .tint(.red)
+                .disabled(!anyDeletable)
 
                 Button(action: onConfirm) {
                     Text(selection.confirmLabel(in: batch.photos))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.7)
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                 }
