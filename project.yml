@@ -1,5 +1,6 @@
 # XcodeGen spec. BestShot.xcodeproj is generated from this file.
-# After editing: `xcodegen generate` (install with `brew install xcodegen`).
+# After editing, run scripts/generate_project.sh (xcodegen + normalization to Xcode's own format,
+# so building in Xcode doesn't leave the project modified). Install xcodegen: `brew install xcodegen`.
 name: BestShot
 options:
   bundleIdPrefix: com.xuemao

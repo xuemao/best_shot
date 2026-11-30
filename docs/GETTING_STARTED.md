@@ -194,7 +194,7 @@ cd ~/code/best_shot/BestShotCore && swift test
 Pick an **iPhone 17 Pro** simulator as the destination and press ⌘R. Drag photos from Finder onto the simulator window to add them to its Photos library. Vision results and speed differ from a real phone, so use the simulator for UI checks only.
 
 ### Signing and the project file
-Your Team ID (`S2ZM6L4D6G`) is set in `project.yml`, so `BestShot.xcodeproj` already has it and you don't need to pick a team in Xcode. Building shouldn't change any tracked file.
+Your Team ID (`S2ZM6L4D6G`) is set in `project.yml`, so `BestShot.xcodeproj` already has it and you don't need to pick a team in Xcode. The project file is also normalized to Xcode's own format, so building shouldn't change any tracked file.
 
 If `git status` ever shows `BestShot.xcodeproj` as modified after you build, Xcode rewrote it because a setting in the UI differed from the file. Don't commit it. Discard it with:
 ```bash
@@ -205,8 +205,9 @@ and ask for the setting to be added to `project.yml` instead. `project.yml` is t
 To regenerate the project yourself after editing `project.yml`:
 ```bash
 brew install xcodegen
-cd ~/code/best_shot && xcodegen generate
+cd ~/code/best_shot && scripts/generate_project.sh
 ```
+Use the script rather than plain `xcodegen generate`: it also rewrites the output into the exact format Xcode saves, so building doesn't leave the project modified.
 
 ### Installing on your wife's iPhone
 - **Free account:** plug her phone into the Mac, enable Developer Mode on it (Part 2), select it as the destination, and press ⌘R. Same 7-day limit.
