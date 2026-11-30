@@ -36,11 +36,11 @@ final class AppEnvironment {
         cache = FeatureCache(modelContainer: container)
     }
 
-    /// Lazy launch housekeeping (§7.9): drop skip-index rows for photos that no longer exist.
+    /// Lazy launch housekeeping (§7.9): drop skip/kept rows for photos that no longer exist.
     func housekeeping() async {
         guard PhotoLibraryService.authorizationStatus == .authorized else { return }
-        let ids = await history.skippedAssetIDs()
+        let ids = await history.reviewedAssetIDs()
         let missing = await Task.detached { PhotoLibraryService.missingIDs(ids) }.value
-        await history.removeSkippedAssets(missing)
+        await history.removeMissingAssets(missing)
     }
 }

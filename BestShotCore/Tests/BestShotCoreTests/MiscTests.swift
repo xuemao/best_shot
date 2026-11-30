@@ -197,3 +197,22 @@ final class TuningConfigTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(TuningConfig.self, from: data), c)
     }
 }
+
+final class ReviewedFilterTests: XCTestCase {
+    func testKeptPhotosFromConfirmedBatchHidden() {
+        // Batch of 5 confirmed keeping 3 → the 3 survivors re-form a batch on the next scan.
+        let reviewed = SkipFilter(skippedIDs: ["k1", "k2", "k3"])
+        XCTAssertTrue(reviewed.shouldHide(["k1", "k2", "k3"]))
+        XCTAssertTrue(reviewed.shouldHide(["k1", "k3"]))
+    }
+
+    func testKeptPlusNewPhotoShown() {
+        let reviewed = SkipFilter(skippedIDs: ["k1", "k2"])
+        XCTAssertFalse(reviewed.shouldHide(["k1", "k2", "new"]))
+    }
+
+    func testMixOfKeptAndSkippedHidden() {
+        let reviewed = SkipFilter(skippedIDs: ["k1", "k2", "s1", "s2"])
+        XCTAssertTrue(reviewed.shouldHide(["k1", "s1", "s2"]))
+    }
+}

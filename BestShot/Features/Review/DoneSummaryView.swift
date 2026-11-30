@@ -18,7 +18,7 @@ struct DoneSummaryView: View {
                     .font(.headline)
                     .multilineTextAlignment(.center)
                 if summary.hiddenSkipped > 0 {
-                    Text("(\(summary.hiddenSkipped) previously skipped \(summary.hiddenSkipped == 1 ? "batch" : "batches") hidden; you can reset this in Me)")
+                    Text("(\(summary.hiddenSkipped) previously reviewed \(summary.hiddenSkipped == 1 ? "batch" : "batches") hidden; you can reset this in Me)")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -31,7 +31,7 @@ struct DoneSummaryView: View {
                     Text("Deleted \(summary.deleted) \(summary.deleted == 1 ? "photo" : "photos")")
                     if summary.bytesFreed > 0 { Text("~\(Format.bytes(summary.bytesFreed)) freed") }
                     if summary.hiddenSkipped > 0 {
-                        Text("\(summary.hiddenSkipped) previously skipped \(summary.hiddenSkipped == 1 ? "batch" : "batches") hidden")
+                        Text("\(summary.hiddenSkipped) previously reviewed \(summary.hiddenSkipped == 1 ? "batch" : "batches") hidden")
                             .foregroundStyle(.secondary)
                     }
                 }

@@ -1,8 +1,8 @@
 import Foundation
 
-/// Snapshot of skipped asset IDs used by the pipeline for O(1) checks (§7.9).
+/// Snapshot of reviewed asset IDs (skipped or kept, §7.9 / D8) used by the pipeline for O(1) checks.
 ///
-/// Rule: hide(batch) ⇔ every asset in the batch is in the skipped set.
+/// Rule: hide(batch) ⇔ every asset in the batch is in the reviewed set.
 /// Loaded once when a scan starts; skips made during the session are added with `insert`.
 /// Clearing the persistent store doesn't touch a running snapshot, so it only affects the next scan.
 public struct SkipFilter: Sendable {

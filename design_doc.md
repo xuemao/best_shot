@@ -1,6 +1,6 @@
 # Best Shot Picker: Product and Technical Design Doc
 
-**Version:** 1.2 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
+**Version:** 1.3 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
 **Status:** Ready for implementation
 
 > **Before you start:** The model and framework research in this doc comes from the author's knowledge, not a live web survey. Check items marked **⚠️ Verify** against current Apple docs and Hugging Face before you build. The core design uses stable Apple frameworks (PhotoKit, Vision, Core Image, Accelerate), so the risk is low.
@@ -8,6 +8,11 @@
 ---
 
 ## 0. Changelog and decisions
+
+### v1.3 changes
+| # | Decision | Effect on the design |
+|---|---|---|
+| D8 | **Photos kept on Confirm count as reviewed.** A batch made only of photos you already skipped or kept is hidden in later scans. | New kept-photo memory (`KeptAsset`) next to the skip memory; the scan's hide filter now uses "skipped ∪ kept" (§7.9). Me tab gets "Kept photos remembered" + "Clear kept photos" (§4.4). Resolves the v1.2 open issue where 2+ kept photos came back as a new batch. |
 
 ### v1.2 changes
 | # | Decision | Effect on the design |
@@ -197,7 +202,11 @@ TabView
 │  Skipped batches remembered │
 │                        23   │
 │  [ Clear skipped batches ]  │  ← destructive-style button
-│  Skipped batches are hidden │
+│  Kept photos remembered     │
+│                        41   │
+│  [ Clear kept photos ]      │  ← destructive-style button (D8)
+│  Batches you skipped, and   │
+│  photos you kept, are hidden│
 │  in later scans. Clear to   │
 │  see them again.            │
 ├─────────────────────────────┤
@@ -212,6 +221,11 @@ TabView
 - Shows the current count of remembered skipped batches. The button is disabled when the count is 0.
 - Tapping shows a `confirmationDialog`: "Clear 23 skipped batches? They'll appear again the next time you scan." with "Clear" (destructive) and "Cancel".
 - Clearing only deletes the skip memory. **No photos are affected.**
+
+**Clear kept photos (D8)**
+- Shows how many photos are remembered as kept. Disabled at 0.
+- Confirmation: "Forget 41 kept photos? Groups of them can appear again the next time you scan."
+- Only deletes the kept memory. Like skip clearing, it takes effect on the next scan.
 - If a review session is running in the Home tab, clearing takes effect on the **next** scan. The current session isn't changed.
 - Toast afterwards: "Skipped batches cleared".
 
@@ -233,7 +247,8 @@ TabView
 | Batch size | Minimum 2, maximum 30 (split longer ones). |
 | Single photo, no similar neighbors | Never shown |
 | Skipped batch | Hidden in future runs until cleared in Me (§7.9) |
-| Confirmed batch | Usually can't come back (only one photo is left). If the kept photo later forms a batch with *other* photos, that batch is new and is shown. **With extra keeps (D6)**, the kept photos can form a batch again on the next scan and will be shown again. Accepted for v1; a "confirmed batch" memory like the skip memory is a possible follow-up. |
+| Kept photos (D8) | Hidden in future runs while every photo in the batch is already kept or skipped; cleared separately in Me |
+| Confirmed batch | Doesn't come back. All photos left after Confirm (the best + extra keeps, plus any that couldn't be deleted) are remembered as kept (D8), so a batch of only those photos is hidden. If kept photos later form a batch with a photo you haven't reviewed, that batch is new and is shown. Dry-run confirms are remembered too. |
 | Extra keep is a Favorite | No warning (it isn't deleted). The Favorite warning only lists photos that will actually be deleted. |
 | Back during review or cancelled system prompt | Not recorded. The batch shows again next time. |
 
@@ -563,7 +578,7 @@ close(current) at end
 - Prefetch thumbnails and card images for the next batch during review.
 - Pass the correct `CGImagePropertyOrientation` to every Vision and CIDetector call. Wrong orientation is a common cause of missed faces.
 
-#### 7.9 Skip memory (decision D3)
+#### 7.9 Skip and kept memory (decisions D3, D8)
 
 **Goal:** a batch you skipped never shows up again, even if:
 - the segmentation changes slightly (threshold tuning, algorithm updates), or
@@ -589,10 +604,18 @@ You can clear the memory from the Me tab.
 }
 ```
 
+```swift
+@Model final class KeptAsset {      // D8: photos left after Confirm
+    @Attribute(.unique) var assetID: String
+    var keptAt: Date
+}
+```
+
 **Filter rule (`SkipFilter`)**
 
 ```
-hide(batch B) ⇔ every asset in B is in the SkippedAsset index
+reviewed = SkippedAsset index ∪ KeptAsset
+hide(batch B) ⇔ every asset in B is in reviewed
 ```
 
 | Scenario | Result |
@@ -601,15 +624,20 @@ hide(batch B) ⇔ every asset in B is in the SkippedAsset index
 | Some photos deleted in the Photos app (batch is now smaller, still ≥ 2) | Hidden ✅ |
 | Two skipped batches merge after tuning | Hidden ✅ (no new photos) |
 | A skipped batch picks up a photo that was never skipped (tuning changed boundaries) | **Shown**: something new to review |
-| Kept photo from a confirmed batch is grouped with skipped photos | Shown (the kept photo was never skipped). Rare and acceptable. |
+| Confirmed batch with 2+ kept photos; they re-form a batch next scan (D8) | Hidden ✅ |
+| Kept photo from a confirmed batch is grouped with skipped photos | Hidden ✅ (all already reviewed) |
+| Kept photos grouped with a photo never reviewed | **Shown**: something new to review |
 
 **Operations (`ReviewHistoryStore`, an actor on the SwiftData `ModelContainer`)**
 - `recordSkip(batch)`: insert a `SkippedBatch` and its `SkippedAsset` rows. An asset that's already indexed gets reassigned to the new record.
 - `isFullySkipped(assetIDs) -> Bool`: one fetch with `#Predicate { ids.contains($0.assetID) }`, then compare counts.
 - `skippedBatchCount() -> Int`: for the Me tab.
+- `recordKept(assetIDs)` (D8): on a successful Confirm, insert a `KeptAsset` for every photo left in the batch.
+- `reviewedAssetIDs()`: skipped ∪ kept, loaded by the pipeline at scan start.
+- `keptPhotoCount()`, `clearKept()`: for the Me tab.
 - `clearSkipped()`: delete all `SkippedBatch` rows (cascades to `SkippedAsset`).
-- The pipeline **loads a snapshot of the skipped-asset IDs into a `Set<String>` when it starts**, for O(1) checks. Skips made during the current session are added to the snapshot too. That's why clearing in Me only affects the next scan.
-- Housekeeping (lazy, at app launch): remove `SkippedAsset` rows whose PHAsset no longer exists.
+- The pipeline **loads a snapshot of the reviewed (skipped ∪ kept) asset IDs into a `Set<String>` when it starts**, for O(1) checks. Skips and keeps made during the current session are added to the snapshot too. That's why clearing in Me only affects the next scan.
+- Housekeeping (lazy, at app launch): remove `SkippedAsset` and `KeptAsset` rows whose PHAsset no longer exists.
 
 **What isn't recorded:**
 - Back or leaving mid-batch
@@ -750,6 +778,7 @@ let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
   - scoring normalization and penalties
   - face tracking
   - template reasons
+- **Kept memory (D8):** a confirmed batch's kept photos re-forming a batch → hidden; kept + skipped mix → hidden; kept + a new photo → shown; clear kept → shown again.
 - **Skip memory:**
   - skipped batch hidden on the next run
   - subset after deletions → hidden
@@ -775,7 +804,7 @@ let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
 - < 5% of batches wrongly merge different scenes
 - AI pick agreement ≥ 80%
 - Zero accidental deletions
-- Zero skipped batches showing again (until cleared)
+- Zero skipped or confirmed batches showing again (until cleared)
 
 ---
 

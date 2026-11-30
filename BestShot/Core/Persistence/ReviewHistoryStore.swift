@@ -34,6 +34,35 @@ actor ReviewHistoryStore {
         save()
     }
 
+    /// Remembers photos kept on Confirm so a batch of only kept/skipped photos isn't shown again (D8).
+    func recordKept(assetIDs: [String]) {
+        let ids = Array(Set(assetIDs))
+        let existing = (try? modelContext.fetch(FetchDescriptor<KeptAsset>(
+            predicate: #Predicate { ids.contains($0.assetID) }))) ?? []
+        let known = Set(existing.map(\.assetID))
+        for id in ids where !known.contains(id) { modelContext.insert(KeptAsset(assetID: id)) }
+        save()
+    }
+
+    func keptAssetIDs() -> Set<String> {
+        let rows = (try? modelContext.fetch(FetchDescriptor<KeptAsset>())) ?? []
+        return Set(rows.map(\.assetID))
+    }
+
+    /// Every photo the user has already decided on (skipped or kept). Used by the scan's hide filter.
+    func reviewedAssetIDs() -> Set<String> {
+        skippedAssetIDs().union(keptAssetIDs())
+    }
+
+    func keptPhotoCount() -> Int {
+        (try? modelContext.fetchCount(FetchDescriptor<KeptAsset>())) ?? 0
+    }
+
+    func clearKept() {
+        for row in (try? modelContext.fetch(FetchDescriptor<KeptAsset>())) ?? [] { modelContext.delete(row) }
+        save()
+    }
+
     func skippedAssetIDs() -> Set<String> {
         let rows = (try? modelContext.fetch(FetchDescriptor<SkippedAsset>())) ?? []
         return Set(rows.map(\.assetID))
@@ -56,10 +85,13 @@ actor ReviewHistoryStore {
         save()
     }
 
-    /// Housekeeping: remove index rows for assets that no longer exist in the library.
-    func removeSkippedAssets(_ assetIDs: Set<String>) {
+    /// Housekeeping: remove skip-index and kept rows for assets that no longer exist in the library.
+    func removeMissingAssets(_ assetIDs: Set<String>) {
         guard !assetIDs.isEmpty else { return }
         let ids = Array(assetIDs)
+        let kept = (try? modelContext.fetch(FetchDescriptor<KeptAsset>(
+            predicate: #Predicate { ids.contains($0.assetID) }))) ?? []
+        for row in kept { modelContext.delete(row) }
         let rows = (try? modelContext.fetch(FetchDescriptor<SkippedAsset>(
             predicate: #Predicate { ids.contains($0.assetID) }))) ?? []
         for row in rows { modelContext.delete(row) }

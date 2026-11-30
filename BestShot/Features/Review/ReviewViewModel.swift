@@ -160,7 +160,7 @@ final class ReviewViewModel {
         isWorking = true
         defer { isWorking = false }
         let ids = batch.photos.map(\.id)
-        pipeline?.noteSkipped(ids)
+        pipeline?.noteReviewed(ids)
         await env.history.recordSkip(assetIDs: ids, firstPhotoDate: batch.photos.first?.creationDate ?? .now)
         await env.history.recordReview(action: "skipped", assetCount: ids.count, chosenID: currentBestID ?? batch.bestID,
                                        aiChosenID: batch.bestID, keptCount: ids.count,
@@ -176,6 +176,7 @@ final class ReviewViewModel {
         isWorking = true
         defer { isWorking = false }
         let deletable = selection.toDelete(in: batch.photos).map(\.id)
+        let keptIDs = batch.photos.map(\.id).filter { !deletable.contains($0) }
         let keptCount = selection.keptIDs.count
         do {
             let outcome = try await DeletionService.delete(deletable, dryRun: env.settings.dryRunDelete)
@@ -184,6 +185,10 @@ final class ReviewViewModel {
                 return   // stay on this batch, record nothing (§4.2)
             case .deleted(let count, let bytes):
                 if !env.settings.dryRunDelete { await env.cache.remove(deletable) }
+                // Everything left in the batch was reviewed; don't ask about it again (D8).
+                await env.history.recordKept(assetIDs: keptIDs)
+                pipeline?.noteReviewed(keptIDs)
+                env.historyVersion += 1
                 await env.history.recordReview(action: "confirmed", assetCount: batch.photos.count,
                                                chosenID: selection.bestID, aiChosenID: batch.bestID,
                                                keptCount: keptCount, sceneType: batch.sceneType.rawValue,

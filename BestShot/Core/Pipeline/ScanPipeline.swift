@@ -52,8 +52,8 @@ final class ScanPipeline: @unchecked Sendable {
         Task { await limiter.release() }
     }
 
-    /// Adds a session skip to the running snapshot (§7.9).
-    func noteSkipped(_ ids: [String]) {
+    /// Adds session decisions (skipped or kept photos) to the running snapshot (§7.9).
+    func noteReviewed(_ ids: [String]) {
         skipLock.withLock { skipFilter.insert(ids) }
     }
 
@@ -66,7 +66,7 @@ final class ScanPipeline: @unchecked Sendable {
 
     private func run(since start: Date?, continuation: AsyncStream<PipelineEvent>.Continuation) async {
         reasoner.prewarm()
-        let snapshot = await history.skippedAssetIDs()
+        let snapshot = await history.reviewedAssetIDs()
         skipLock.withLock { skipFilter = SkipFilter(skippedIDs: snapshot) }
 
         let result = PhotoLibraryService.fetchAssets(since: start)

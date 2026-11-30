@@ -33,6 +33,19 @@ final class SkippedAsset {
     }
 }
 
+/// A photo the user kept when confirming a batch (§7.9, D8). Kept photos count as reviewed:
+/// a batch made only of reviewed photos (kept or skipped) isn't shown again.
+@Model
+final class KeptAsset {
+    @Attribute(.unique) var assetID: String
+    var keptAt: Date
+
+    init(assetID: String, keptAt: Date = .now) {
+        self.assetID = assetID
+        self.keptAt = keptAt
+    }
+}
+
 /// Cached embedding + quality signals per asset (§7.10).
 @Model
 final class CachedFeature {
@@ -77,6 +90,6 @@ final class ReviewRecord {
 }
 
 enum AppSchema {
-    static let models: [any PersistentModel.Type] = [SkippedBatch.self, SkippedAsset.self, CachedFeature.self,
-                                                     ReviewRecord.self]
+    static let models: [any PersistentModel.Type] = [SkippedBatch.self, SkippedAsset.self, KeptAsset.self,
+                                                     CachedFeature.self, ReviewRecord.self]
 }
