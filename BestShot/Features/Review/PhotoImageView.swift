@@ -70,41 +70,78 @@ struct PhotoImageView: View {
     }
 
     /// Returns true when the final (non-degraded) image arrived. Degraded previews are shown as they come.
+    /// Gives up after `timeout`; the PhotoKit request is cancelled when the stream terminates.
     private func request(_ asset: PHAsset, size: CGSize, network: Bool) async -> Bool {
-        let stream = AsyncStream<ImageLoader.DisplayResult> { continuation in
-            let requestID = ImageLoader.shared.image(
-                for: asset, targetSize: size,
-                contentMode: contentMode == .fill ? .aspectFill : .aspectFit,
-                networkAccessAllowed: network,
-                onResult: { result in
-                    continuation.yield(result)
-                    if result.isFinal { continuation.finish() }
-                },
-                onProgress: network ? { p in downloadProgress = p } : nil)
-            continuation.onTermination = { _ in ImageLoader.shared.cancel(requestID) }
+        let stream = displayStream(asset, size: size, network: network)
+        let timeoutTask = Task { [stream] in
+            guard (try? await Task.sleep(for: Self.timeout)) != nil else { return }
+            stream.timeOut()
         }
-        return await withTaskGroup(of: Bool.self) { group in
-            group.addTask { @MainActor in
-                for await result in stream {
-                    if let img = result.image { image = img }
-                    if result.isFinal {
-                        if let error = result.error {
-                            print("PhotoImageView: load failed for \(asset.localIdentifier) (network: \(network)): \(error)")
-                        }
-                        return result.image != nil
-                    }
-                }
+        defer { timeoutTask.cancel() }
+
+        for await event in stream.events {
+            switch event {
+            case .image(let img, let isFinal):
+                image = img
+                if isFinal { return true }
+            case .failed(let error):
+                print("PhotoImageView: load failed for \(asset.localIdentifier) (network: \(network)): \(error)")
                 return false
-            }
-            group.addTask {
-                // Cancelled (and returns immediately) as soon as the load finishes first.
-                guard (try? await Task.sleep(for: Self.timeout)) != nil else { return false }
+            case .timedOut:
                 print("PhotoImageView: timed out loading \(asset.localIdentifier) (network: \(network))")
                 return false
             }
-            let first = await group.next() ?? false
-            group.cancelAll()
-            return first
         }
+        return false
+    }
+
+    private func displayStream(_ asset: PHAsset, size: CGSize, network: Bool) -> DisplayStream {
+        let mode: PHImageContentMode = contentMode == .fill ? .aspectFill : .aspectFit
+        let stream = DisplayStream()
+        let progress: (@MainActor (Double) -> Void)? = network ? { p in downloadProgress = p } : nil
+        let requestID = ImageLoader.shared.image(for: asset, targetSize: size, contentMode: mode,
+                                                 networkAccessAllowed: network,
+                                                 onResult: { result in stream.deliver(result) },
+                                                 onProgress: progress)
+        stream.onCancel { ImageLoader.shared.cancel(requestID) }
+        return stream
+    }
+}
+
+/// Bridges PhotoKit display callbacks into an AsyncStream that always ends
+/// (final image, error, or timeout).
+private final class DisplayStream: @unchecked Sendable {
+    enum Event {
+        case image(UIImage, isFinal: Bool)
+        case failed(Error)
+        case timedOut
+    }
+
+    let events: AsyncStream<Event>
+    private let continuation: AsyncStream<Event>.Continuation
+
+    init() {
+        let (stream, continuation) = AsyncStream<Event>.makeStream()
+        events = stream
+        self.continuation = continuation
+    }
+
+    func onCancel(_ cancel: @escaping @Sendable () -> Void) {
+        continuation.onTermination = { _ in cancel() }
+    }
+
+    func deliver(_ result: ImageLoader.DisplayResult) {
+        if let image = result.image {
+            continuation.yield(.image(image, isFinal: result.isFinal))
+            if result.isFinal { continuation.finish() }
+        } else {
+            continuation.yield(.failed(result.error ?? ImageLoader.LoadError.noImage))
+            continuation.finish()
+        }
+    }
+
+    func timeOut() {
+        continuation.yield(.timedOut)
+        continuation.finish()
     }
 }
