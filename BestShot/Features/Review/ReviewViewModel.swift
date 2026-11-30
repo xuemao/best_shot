@@ -25,7 +25,7 @@ final class ReviewViewModel {
     private(set) var progress = ScanProgress.zero
     private(set) var scanFinished = false
     private(set) var isWorking = false
-    var userPickID: String?
+    private(set) var selection: KeepSelection?
     var toast: String?
     var errorMessage: String?
 
@@ -45,7 +45,7 @@ final class ReviewViewModel {
         return nil
     }
 
-    var currentBestID: String? { userPickID ?? currentBatch?.bestID }
+    var currentBestID: String? { selection?.bestID ?? currentBatch?.bestID }
 
     var dryRun: Bool { env.settings.dryRunDelete }
 
@@ -104,10 +104,11 @@ final class ReviewViewModel {
     }
 
     private func advance() {
-        userPickID = nil
+        selection = nil
         if !queue.isEmpty {
             let next = queue.removeFirst()
             batchNumber += 1
+            selection = KeepSelection(aiBestID: next.bestID)
             phase = .reviewing(next)
         } else if scanFinished {
             phase = .done(summary)
@@ -126,8 +127,13 @@ final class ReviewViewModel {
     // MARK: - Actions
 
     func setBest(_ id: String) {
-        guard let batch = currentBatch else { return }
-        userPickID = id == batch.bestID ? nil : id
+        selection?.setBest(id)
+        UISelectionFeedbackGenerator().selectionChanged()
+    }
+
+    /// Mark / unmark a non-best photo to keep as well (§4.2 "Keep too").
+    func toggleKeep(_ id: String) {
+        selection?.toggleKeep(id)
         UISelectionFeedbackGenerator().selectionChanged()
     }
 
@@ -139,7 +145,8 @@ final class ReviewViewModel {
         pipeline?.noteSkipped(ids)
         await env.history.recordSkip(assetIDs: ids, firstPhotoDate: batch.photos.first?.creationDate ?? .now)
         await env.history.recordReview(action: "skipped", assetCount: ids.count, chosenID: currentBestID ?? batch.bestID,
-                                       aiChosenID: batch.bestID, sceneType: batch.sceneType.rawValue, bytesFreed: 0)
+                                       aiChosenID: batch.bestID, keptCount: ids.count,
+                                       sceneType: batch.sceneType.rawValue, bytesFreed: 0)
         env.historyVersion += 1
         summary.reviewed += 1
         pipeline?.batchConsumed()
@@ -147,29 +154,34 @@ final class ReviewViewModel {
     }
 
     func confirm() async {
-        guard let batch = currentBatch, let keep = currentBestID, !isWorking else { return }
+        guard let batch = currentBatch, let selection, !isWorking else { return }
         isWorking = true
         defer { isWorking = false }
-        let deletable = batch.photos.filter { $0.id != keep && $0.canDelete }.map(\.id)
+        let deletable = selection.toDelete(in: batch.photos).map(\.id)
+        let keptCount = selection.keptIDs.count
         do {
-            let outcome = try await DeletionService.deleteAllExcept(keep: keep, ids: deletable + [keep],
-                                                                    dryRun: env.settings.dryRunDelete)
+            let outcome = try await DeletionService.delete(deletable, dryRun: env.settings.dryRunDelete)
             switch outcome {
             case .cancelled:
                 return   // stay on this batch, record nothing (§4.2)
             case .deleted(let count, let bytes):
                 if !env.settings.dryRunDelete { await env.cache.remove(deletable) }
-                await env.history.recordReview(action: "confirmed", assetCount: batch.photos.count, chosenID: keep,
-                                               aiChosenID: batch.bestID, sceneType: batch.sceneType.rawValue,
+                await env.history.recordReview(action: "confirmed", assetCount: batch.photos.count,
+                                               chosenID: selection.bestID, aiChosenID: batch.bestID,
+                                               keptCount: keptCount, sceneType: batch.sceneType.rawValue,
                                                bytesFreed: bytes)
                 summary.reviewed += 1
                 summary.deleted += count
                 summary.bytesFreed += bytes
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 let noun = count == 1 ? "photo" : "photos"
-                toast = env.settings.dryRunDelete
-                    ? "Dry run: would delete \(count) \(noun)"
-                    : "Deleted \(count) \(noun) · Recover in Photos › Recently Deleted"
+                if count == 0 {
+                    toast = "Kept all \(keptCount) photos"
+                } else {
+                    toast = env.settings.dryRunDelete
+                        ? "Dry run: would delete \(count) \(noun)"
+                        : "Deleted \(count) \(noun) · Recover in Photos › Recently Deleted"
+                }
                 pipeline?.batchConsumed()
                 advance()
             }

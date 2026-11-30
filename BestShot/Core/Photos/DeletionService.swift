@@ -1,15 +1,14 @@
 import Foundation
 import Photos
 
-/// Deletes all photos in a batch except the kept one (§7.11). iOS shows its own confirmation dialog.
+/// Deletes the photos the user didn't keep (§7.11). iOS shows its own confirmation dialog.
 enum DeletionService {
     enum Outcome {
         case deleted(count: Int, bytes: Int64)
         case cancelled
     }
 
-    static func deleteAllExcept(keep: String, ids: [String], dryRun: Bool) async throws -> Outcome {
-        let toDelete = ids.filter { $0 != keep }
+    static func delete(_ toDelete: [String], dryRun: Bool) async throws -> Outcome {
         guard !toDelete.isEmpty else { return .deleted(count: 0, bytes: 0) }
         let bytes = PhotoLibraryService.estimatedBytes(for: toDelete)
         if dryRun {

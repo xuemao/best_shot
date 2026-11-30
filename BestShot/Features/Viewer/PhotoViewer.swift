@@ -6,13 +6,14 @@ import BestShotCore
 struct PhotoViewer: View {
     let batch: AnalyzedBatch
     let startIndex: Int
-    let currentBestID: String?
+    /// Snapshot at presentation; updated locally so the buttons react immediately.
+    @State var selection: KeepSelection
     let showInfo: Bool
     let onSetBest: (String) -> Void
+    let onToggleKeep: (String) -> Void
 
     @Environment(\.dismiss) private var dismiss
     @State private var index: Int = 0
-    @State private var bestID: String?
     @State private var dragOffset: CGFloat = 0
     @State private var zoomed = false
 
@@ -42,7 +43,6 @@ struct PhotoViewer: View {
         .statusBarHidden()
         .onAppear {
             index = startIndex
-            bestID = currentBestID
         }
     }
 
@@ -69,6 +69,11 @@ struct PhotoViewer: View {
             Text("\(index + 1) / \(batch.photos.count)")
                 .font(.headline)
                 .monospacedDigit()
+            if currentPhoto.id == selection.bestID {
+                Label("Best", systemImage: "star.fill").font(.subheadline).foregroundStyle(.yellow)
+            } else if selection.isExtraKeep(currentPhoto.id) {
+                Label("Keeping", systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
+            }
             Spacer()
             Button { dismiss() } label: {
                 Image(systemName: "xmark")
@@ -83,18 +88,36 @@ struct PhotoViewer: View {
     }
 
     private var bottomBar: some View {
-        let isBest = currentPhoto.id == (bestID ?? batch.bestID)
-        return Button {
-            bestID = currentPhoto.id
-            onSetBest(currentPhoto.id)
-        } label: {
-            Label(isBest ? "Current best" : "Set as best", systemImage: isBest ? "checkmark" : "star")
-                .font(.headline)
-                .frame(maxWidth: .infinity, minHeight: 50)
+        let id = currentPhoto.id
+        let isBest = id == selection.bestID
+        let isExtra = selection.isExtraKeep(id)
+        return HStack(spacing: 12) {
+            Button {
+                selection.toggleKeep(id)
+                onToggleKeep(id)
+            } label: {
+                Label(isBest ? "Always kept" : isExtra ? "Keeping" : "Keep this too",
+                      systemImage: isExtra || isBest ? "checkmark.circle.fill" : "circle")
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .buttonStyle(.bordered)
+            .tint(isExtra ? .green : .white)
+            .disabled(isBest)
+
+            Button {
+                selection.setBest(id)
+                onSetBest(id)
+            } label: {
+                Label(isBest ? "Current best" : "Set as best", systemImage: isBest ? "checkmark" : "star")
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, minHeight: 50)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(isBest)
         }
-        .buttonStyle(.borderedProminent)
-        .disabled(isBest)
-        .padding(.horizontal, 24)
+        .font(.headline)
+        .padding(.horizontal, 16)
         .padding(.bottom, 12)
     }
 

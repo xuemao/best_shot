@@ -59,16 +59,18 @@ final class ReviewRecord {
     var assetCount: Int
     var chosenID: String
     var aiChosenID: String
+    var keptCount: Int = 1          // best + extra keeps
     var sceneType: String
     var bytesFreedEstimate: Int64
 
     init(date: Date = .now, action: String, assetCount: Int, chosenID: String, aiChosenID: String,
-         sceneType: String, bytesFreedEstimate: Int64) {
+         keptCount: Int, sceneType: String, bytesFreedEstimate: Int64) {
         self.date = date
         self.action = action
         self.assetCount = assetCount
         self.chosenID = chosenID
         self.aiChosenID = aiChosenID
+        self.keptCount = keptCount
         self.sceneType = sceneType
         self.bytesFreedEstimate = bytesFreedEstimate
     }

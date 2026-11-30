@@ -69,10 +69,11 @@ actor ReviewHistoryStore {
         save()
     }
 
-    func recordReview(action: String, assetCount: Int, chosenID: String, aiChosenID: String, sceneType: String,
-                      bytesFreed: Int64) {
+    func recordReview(action: String, assetCount: Int, chosenID: String, aiChosenID: String, keptCount: Int,
+                      sceneType: String, bytesFreed: Int64) {
         modelContext.insert(ReviewRecord(action: action, assetCount: assetCount, chosenID: chosenID,
-                                         aiChosenID: aiChosenID, sceneType: sceneType, bytesFreedEstimate: bytesFreed))
+                                         aiChosenID: aiChosenID, keptCount: keptCount, sceneType: sceneType,
+                                         bytesFreedEstimate: bytesFreed))
         save()
     }
 

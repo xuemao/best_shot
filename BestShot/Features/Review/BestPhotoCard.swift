@@ -4,12 +4,17 @@ import BestShotCore
 /// Large current-best photo plus the AI reason text (§4.2).
 struct BestPhotoCard: View {
     let batch: AnalyzedBatch
-    let currentBestID: String
-    let userPicked: Bool
+    let selection: KeepSelection
     let dryRun: Bool
     let onTap: () -> Void
 
     @Environment(\.displayScale) private var displayScale
+
+    private var currentBestID: String { selection.bestID }
+    private var userPicked: Bool { selection.userOverrodeBest }
+    private var extraKeeps: [Int] {
+        batch.photos.enumerated().filter { selection.isExtraKeep($0.element.id) }.map { $0.offset + 1 }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -44,6 +49,11 @@ struct BestPhotoCard: View {
                           systemImage: "equal.circle")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                }
+                if !extraKeeps.isEmpty {
+                    Label("Also keeping \(TemplateReasoner.photos(extraKeeps))", systemImage: "checkmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.green)
                 }
                 if dryRun {
                     Label("Dry run: nothing will actually be deleted", systemImage: "testtube.2")

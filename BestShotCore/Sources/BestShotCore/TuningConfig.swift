@@ -23,7 +23,7 @@ public enum SignalKind: String, Codable, Sendable, CaseIterable {
 public struct TuningConfig: Codable, Sendable, Equatable {
     // Segmentation (§7.7)
     public var maxGapSeconds: Double = 60
-    public var simThreshold: Double = 0.45
+    public var simThreshold: Double = 0.5
     public var anchorFactor: Double = 1.3
     public var maxGeoMeters: Double = 50
     public var maxBatch: Int = 30

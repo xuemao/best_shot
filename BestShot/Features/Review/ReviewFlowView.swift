@@ -60,9 +60,10 @@ struct ReviewFlowView: View {
             Text(model.errorMessage ?? "")
         }
         .fullScreenCover(item: $viewer) { target in
-            if let batch = model.currentBatch {
-                PhotoViewer(batch: batch, startIndex: target.index, currentBestID: model.currentBestID,
-                            showInfo: env.settings.showInfoPanel) { id in model.setBest(id) }
+            if let batch = model.currentBatch, let selection = model.selection {
+                PhotoViewer(batch: batch, startIndex: target.index, selection: selection,
+                            showInfo: env.settings.showInfoPanel,
+                            onSetBest: { model.setBest($0) }, onToggleKeep: { model.toggleKeep($0) })
             }
         }
     }
@@ -87,17 +88,18 @@ struct ReviewFlowView: View {
 
     @ViewBuilder
     private func reviewing(_ batch: AnalyzedBatch, model: ReviewViewModel) -> some View {
-        let bestID = model.currentBestID ?? batch.bestID
-        ThumbnailStrip(batch: batch, currentBestID: bestID,
+        let selection = model.selection ?? KeepSelection(aiBestID: batch.bestID)
+        let bestID = selection.bestID
+        ThumbnailStrip(batch: batch, selection: selection,
                        onTap: { viewer = ViewerTarget(index: $0) },
-                       onSetBest: { model.setBest($0) })
+                       onSetBest: { model.setBest($0) },
+                       onToggleKeep: { model.toggleKeep($0) })
         Divider()
-        BestPhotoCard(batch: batch, currentBestID: bestID, userPicked: model.userPickID != nil,
-                      dryRun: model.dryRun) {
+        BestPhotoCard(batch: batch, selection: selection, dryRun: model.dryRun) {
             if let i = batch.photos.firstIndex(where: { $0.id == bestID }) { viewer = ViewerTarget(index: i) }
         }
         Divider()
-        ActionBar(batch: batch, currentBestID: bestID, isWorking: model.isWorking,
+        ActionBar(batch: batch, selection: selection, isWorking: model.isWorking,
                   onSkip: { Task { await model.skip() } },
                   onConfirm: { Task { await model.confirm() } })
     }

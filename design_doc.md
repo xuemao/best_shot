@@ -1,6 +1,6 @@
 # Best Shot Picker: Product and Technical Design Doc
 
-**Version:** 1.1 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
+**Version:** 1.2 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
 **Status:** Ready for implementation
 
 > **Before you start:** The model and framework research in this doc comes from the author's knowledge, not a live web survey. Check items marked **⚠️ Verify** against current Apple docs and Hugging Face before you build. The core design uses stable Apple frameworks (PhotoKit, Vision, Core Image, Accelerate), so the risk is low.
@@ -8,6 +8,12 @@
 ---
 
 ## 0. Changelog and decisions
+
+### v1.2 changes
+| # | Decision | Effect on the design |
+|---|---|---|
+| D6 | **Keep more than one photo per batch.** Besides the best photo, you can mark any other photos "Keep this too". | New "Keep this too" control in the viewer and thumbnail long-press menu; green ✓ badge on extra keeps; Confirm deletes only photos that aren't kept (§4.2, §4.3, §7.11). Extra keeps don't change the AI pick or its reason. |
+| D7 | Default similarity threshold **T = 0.5** (was a 0.35–0.5 guess) | Chosen from real use on an iPhone 17 Pro Max: 0.45 split one 7-photo scene into 4 + 3. Still tunable in Debug and the Calibration tool (§7.7). |
 
 ### v1.1 changes
 | # | Decision | Effect on the design |
@@ -94,9 +100,9 @@ TabView
 │          Batch 4 · 5 photos │  ← subtitle (small)
 ├─────────────────────────────┤
 │ ┌──┐┌──┐┌──┐┌──┐┌──┐        │  ← horizontal ScrollView, FIXED height (~110pt)
-│ │  ││★ ││  ││  ││  │  →     │     ★ + accent border = current best     
-│ └──┘└──┘└──┘└──┘└──┘        │
-│  1   2   3   4   5          │  ← 1-based index below each thumbnail
+│ │  ││★ ││  ││  ││ ✓│  →     │     ★ + accent border = current best
+│ └──┘└──┘└──┘└──┘└──┘        │     ✓ + green border = also keep
+│  1   2   3   4  5·keep      │  ← 1-based index below each thumbnail
 ├─────────────────────────────┤
 │     ┌─────────────────┐     │
 │     │                 │     │  ← current best photo, large, aspect-fit
@@ -108,8 +114,8 @@ TabView
 │   (blinks in 1 and 4), and  │
 │   it's the sharpest shot.   │
 ├─────────────────────────────┤
-│  [   Skip   ] [Keep #2,     │  ← action bar
-│               delete 4  ]   │
+│  [   Skip   ] [Keep #2 & #5,│  ← action bar
+│               delete 3  ]   │
 └─────────────────────────────┘
 ```
 
@@ -121,8 +127,9 @@ TabView
 - Horizontal `ScrollView` with a fixed height (80×80pt thumbnail + index label ≈ 110pt). The layout never jumps.
 - 1-based index below each thumbnail, in capture order.
 - ★ badge and 3pt accent-colored border on the current best (AI pick by default; moves when you override). The AI's original suggestion stays visible in the text under the large photo.
+- Extra keeps (D6): green ✓ badge, 3pt green border, and "N · keep" under the thumbnail. Photos that will be deleted are slightly dimmed.
 - Tapping opens the full-screen viewer at that photo.
-- Long-pressing shows "Set as best".
+- Long-pressing a non-best photo shows "Set as best" and "Keep this too" (or "Don't keep" if it's already kept).
 - Auto-scrolls so the current best is visible.
 
 **Best photo area**
@@ -134,15 +141,25 @@ TabView
 - One or two short sentences comparing the pick to the others (§7.5, §7.6).
 - If confidence is low, show a "Close call: photos 2 and 3 are very similar" label.
 - After an override: "You picked photo 3 (AI suggested 2)."
+- If there are extra keeps: a green line "Also keeping photos 4 and 5".
 
 **Overriding the pick**
 - "⭐ Set as best" in the full-screen viewer (primary), or long-press a thumbnail.
+- Making a photo the best removes it from extra keeps. The previous best is **not** kept automatically; mark it "Keep this too" if you want it.
 - The large photo, border and Confirm label update right away.
 - Overrides are logged locally (`ReviewRecord`) for tuning later.
 
+**Keeping more than one photo (D6)**
+- Any photo other than the best can be marked "Keep this too", from the viewer (primary) or the thumbnail long-press menu. Tap again to undo.
+- The best photo is always kept, so its "Keep this too" control is disabled ("Always kept").
+- Extra keeps are per batch and reset when you move to the next batch.
+- They don't change the AI pick, the score or the reason text.
+
 **Action bar.** Each action moves to the next batch.
 - **Skip** (secondary style): no change to the photo library. The batch is **remembered as skipped** and isn't shown in later runs (§7.9).
-- **Confirm** (primary style): the label says what will happen ("Keep #2, delete 4"). It deletes every photo in the batch except the current best.
+- **Confirm** (primary style): the label says what will happen. It deletes every photo in the batch that isn't kept (the best plus any extra keeps).
+  - Labels: "Keep #2, delete 4" · "Keep #2 & #5, delete 3" · "Keep #1, #3 & #5, delete 3" · "Keep 4 photos, delete 2" (4+ kept) · "Keep all" (nothing to delete).
+  - If nothing would be deleted, Confirm doesn't show a system prompt. It just records the batch as confirmed and moves on, with the toast "Kept all N photos".
   - iOS **always** shows its own confirmation dialog, **once per batch** (decision D2). If you cancel it, stay on the same batch and record nothing.
   - Deleted photos go to **Recently Deleted** for about 30 days. iCloud Photos syncs the deletion to other devices and to Shared Library members (accepted, D4).
   - Haptic feedback, transition to the next batch, and a toast for about 3 seconds: "Deleted 4 photos · Recover in Photos › Recently Deleted".
@@ -163,7 +180,10 @@ TabView
 #### 4.3 Full-screen photo viewer
 - Black background, pinch or double-tap to zoom, swipe left/right between photos in the batch, swipe down to dismiss.
 - Top: "2 / 5" and a close (✕) button.
-- Bottom: "⭐ Set as best" (shows "✓ Current best" when this photo is already the pick).
+- Top: next to "2 / 5", a "★ Best" or "✓ Keeping" tag for the photo on screen.
+- Bottom, two buttons side by side:
+  - "◯ Keep this too" (secondary), which toggles to "✓ Keeping" (green). Disabled with "Always kept" on the best photo.
+  - "⭐ Set as best" (primary), showing "✓ Current best" when this photo is already the pick.
 - Optional: an info panel with signal scores ("Eyes open: 3/3 · Sharpness: high").
 - Loads full resolution (iCloud download allowed). Shows the cached thumbnail while it loads.
 
@@ -213,7 +233,8 @@ TabView
 | Batch size | Minimum 2, maximum 30 (split longer ones). |
 | Single photo, no similar neighbors | Never shown |
 | Skipped batch | Hidden in future runs until cleared in Me (§7.9) |
-| Confirmed batch | Normally can't come back (only one photo is left). If the kept photo later forms a batch with *other* photos, that batch is new and is shown. |
+| Confirmed batch | Usually can't come back (only one photo is left). If the kept photo later forms a batch with *other* photos, that batch is new and is shown. **With extra keeps (D6)**, the kept photos can form a batch again on the next scan and will be shown again. Accepted for v1; a "confirmed batch" memory like the skip memory is a possible follow-up. |
+| Extra keep is a Favorite | No warning (it isn't deleted). The Favorite warning only lists photos that will actually be deleted. |
 | Back during review or cancelled system prompt | Not recorded. The batch shows again next time. |
 
 ---
@@ -526,7 +547,7 @@ for each next photo p (prev = last of current, anchor = first of current):
 close(current) at end
 ```
 
-- **Threshold T:** FeaturePrint distance scales depend on the request revision. Don't hard-code a value. Calibrate with the Debug tool (§9.3). Starting guess for recent revisions: T ≈ 0.35–0.5. ⚠️ Verify on your data.
+- **Threshold T:** FeaturePrint distance scales depend on the request revision. Don't hard-code a value. Calibrate with the Debug tool (§9.3). Default **T = 0.5** (D7, picked from real use; 0.45 split a 7-photo scene). ⚠️ Still verify on your data with the Calibration tool.
 - Embeddings are cached, so tuning on re-runs is instant.
 
 #### 7.8 Image loading
@@ -610,6 +631,7 @@ hide(batch B) ⇔ every asset in B is in the SkippedAsset index
     var assetCount: Int
     var chosenID: String
     var aiChosenID: String
+    var keptCount: Int              // best + extra keeps (D6); = assetCount for skipped
     var sceneType: String
     var bytesFreedEstimate: Int64
 }
@@ -618,8 +640,9 @@ hide(batch B) ⇔ every asset in B is in the SkippedAsset index
 #### 7.11 Deletion
 
 ```swift
-func deleteAllExcept(best: String, in batch: AnalyzedBatch) async throws -> Int {
-    let ids = batch.photos.filter { $0.id != best && $0.canDelete }.map(\.id)
+// KeepSelection (BestShotCore): bestID + extraKeepIDs; toDelete = photos not kept and canDelete.
+func delete(_ ids: [String]) async throws -> Int {
+    guard !ids.isEmpty else { return 0 }            // "Keep all": no system prompt
     let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
     try await PHPhotoLibrary.shared().performChanges {
         PHAssetChangeRequest.deleteAssets(assets)
@@ -687,11 +710,12 @@ let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
     enum Phase { case scanning(ScanProgress), reviewing(AnalyzedBatch),
                  waitingForMore(ScanProgress), done(Summary), error(String) }
     var phase: Phase = .scanning(.zero)
-    var userPickID: String?
-    var currentBestID: String? { userPickID ?? currentBatch?.bestID }
+    var selection: KeepSelection?        // bestID + extraKeepIDs, reset per batch (D6)
+    var currentBestID: String? { selection?.bestID ?? currentBatch?.bestID }
 
     func start(since: Date?)
     func setBest(_ id: String)
+    func toggleKeep(_ id: String)    // "Keep this too" (D6)
     func skip() async        // history.recordSkip + ReviewRecord → advance
     func confirm() async     // delete → on success record → advance; on cancel stay
 }
@@ -735,7 +759,8 @@ let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
 - **Reasoner:** Foundation Models unavailable or timing out → template is used.
 - **Fixture sets:** group-with-blink, portrait smile vs neutral, blurry vs sharp, overexposed, tilted landscape, pet, document, burst, "two scenes 30 s apart" (must split), "same scene 70 s apart" (must split, per the 60 s rule).
 - **Integration:** a mock `AssetSource` feeds the pipeline, then check the expected batches, picks and hidden counts.
-- **UI tests:** skip, confirm, cancel the system prompt, override, done state, permission denied, Me tab clear flow.
+- **Keep selection (D6):** default keeps only the AI pick; extra keeps are excluded from deletion; toggling the best is a no-op; setting an extra keep as best removes it from extras; the previous best isn't kept automatically; Confirm labels; undeletable photos aren't counted.
+- **UI tests:** skip, confirm, cancel the system prompt, override, keep-too (viewer and long-press), "Keep all" confirm without a prompt, done state, permission denied, Me tab clear flow.
 
 #### 9.3 Calibration tool (Debug)
 - Shows consecutive photo pairs with gap and distance. Tag them same/different, export CSV, and pick T by best F1.

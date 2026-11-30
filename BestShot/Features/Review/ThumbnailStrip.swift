@@ -4,9 +4,12 @@ import BestShotCore
 /// Fixed-height horizontal strip of thumbnails with 1-based indexes (§4.2).
 struct ThumbnailStrip: View {
     let batch: AnalyzedBatch
-    let currentBestID: String
+    let selection: KeepSelection
     let onTap: (Int) -> Void
     let onSetBest: (String) -> Void
+    let onToggleKeep: (String) -> Void
+
+    private var currentBestID: String { selection.bestID }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -19,8 +22,20 @@ struct ThumbnailStrip: View {
                                 .clipShape(RoundedRectangle(cornerRadius: 8))
                                 .overlay {
                                     RoundedRectangle(cornerRadius: 8)
-                                        .strokeBorder(Color.accentColor, lineWidth: photo.id == currentBestID ? 3 : 0)
+                                        .strokeBorder(photo.id == currentBestID ? Color.accentColor : Color.green,
+                                                      lineWidth: selection.isKept(photo.id) ? 3 : 0)
                                 }
+                                .overlay(alignment: .bottomTrailing) {
+                                    if selection.isExtraKeep(photo.id) {
+                                        Image(systemName: "checkmark")
+                                            .font(.caption2.bold())
+                                            .foregroundStyle(.white)
+                                            .padding(4)
+                                            .background(Color.green, in: Circle())
+                                            .padding(3)
+                                    }
+                                }
+                                .opacity(selection.isKept(photo.id) ? 1 : 0.75)
                                 .overlay(alignment: .topTrailing) {
                                     if photo.id == currentBestID {
                                         Image(systemName: "star.fill")
@@ -39,15 +54,23 @@ struct ThumbnailStrip: View {
                                             .padding(4)
                                     }
                                 }
-                            Text("\(index + 1)")
+                            Text(selection.isExtraKeep(photo.id) ? "\(index + 1) · keep" : "\(index + 1)")
                                 .font(.caption)
-                                .foregroundStyle(photo.id == currentBestID ? Color.accentColor : .secondary)
+                                .foregroundStyle(photo.id == currentBestID ? Color.accentColor
+                                                 : selection.isExtraKeep(photo.id) ? Color.green : .secondary)
                         }
                         .id(photo.id)
                         .contentShape(Rectangle())
                         .onTapGesture { onTap(index) }
                         .contextMenu {
-                            Button { onSetBest(photo.id) } label: { Label("Set as best", systemImage: "star") }
+                            if photo.id != currentBestID {
+                                Button { onSetBest(photo.id) } label: { Label("Set as best", systemImage: "star") }
+                                Button { onToggleKeep(photo.id) } label: {
+                                    selection.isExtraKeep(photo.id)
+                                        ? Label("Don't keep", systemImage: "xmark.circle")
+                                        : Label("Keep this too", systemImage: "checkmark.circle")
+                                }
+                            }
                         }
                     }
                 }
