@@ -31,7 +31,11 @@ struct ActionBar: View {
             }
             HStack(spacing: 12) {
                 Button(action: onSkip) {
-                    Text("Skip").frame(maxWidth: .infinity, minHeight: 44)
+                    Text("Skip")
+                        .lineLimit(1)
+                        .fixedSize()
+                        .frame(minWidth: 88)
+                        .frame(height: 44)
                 }
                 .buttonStyle(.bordered)
 
@@ -39,11 +43,12 @@ struct ActionBar: View {
                     Text(confirmLabel)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
                 }
                 .buttonStyle(.borderedProminent)
-                .layoutPriority(1)
             }
+            .font(.body.weight(.semibold))
             .disabled(isWorking)
         }
         .padding(.horizontal, 16)
