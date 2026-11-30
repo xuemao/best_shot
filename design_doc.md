@@ -94,7 +94,7 @@ TabView
 │          Batch 4 · 5 photos │  ← subtitle (small)
 ├─────────────────────────────┤
 │ ┌──┐┌──┐┌──┐┌──┐┌──┐        │  ← horizontal ScrollView, FIXED height (~110pt)
-│ │  ││★ ││  ││  ││  │  →     │     ★ = AI pick, accent border = current best
+│ │  ││★ ││  ││  ││  │  →     │     ★ + accent border = current best     
 │ └──┘└──┘└──┘└──┘└──┘        │
 │  1   2   3   4   5          │  ← 1-based index below each thumbnail
 ├─────────────────────────────┤
@@ -120,7 +120,7 @@ TabView
 **Thumbnail strip**
 - Horizontal `ScrollView` with a fixed height (80×80pt thumbnail + index label ≈ 110pt). The layout never jumps.
 - 1-based index below each thumbnail, in capture order.
-- ★ badge on the AI's pick. 3pt accent-colored border on the current best (AI or user).
+- ★ badge and 3pt accent-colored border on the current best (AI pick by default; moves when you override). The AI's original suggestion stays visible in the text under the large photo.
 - Tapping opens the full-screen viewer at that photo.
 - Long-pressing shows "Set as best".
 - Auto-scrolls so the current best is visible.

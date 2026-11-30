@@ -22,7 +22,7 @@ struct ThumbnailStrip: View {
                                         .strokeBorder(Color.accentColor, lineWidth: photo.id == currentBestID ? 3 : 0)
                                 }
                                 .overlay(alignment: .topTrailing) {
-                                    if photo.id == batch.bestID {
+                                    if photo.id == currentBestID {
                                         Image(systemName: "star.fill")
                                             .font(.caption2)
                                             .foregroundStyle(.yellow)
