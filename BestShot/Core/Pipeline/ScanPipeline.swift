@@ -23,7 +23,9 @@ final class ScanPipeline: @unchecked Sendable {
     private var skipFilter = SkipFilter()
     private var task: Task<Void, Never>?
 
-    private static let chunkSize = 48
+    private static let chunkSize = 16
+    /// A single photo can never block the scan longer than this (stalled iCloud download, stuck Vision call).
+    private static let perPhotoTimeout: Double = 60
 
     init(cache: FeatureCache, history: ReviewHistoryStore, config: TuningConfig, reasoner: Reasoner,
          embedder: ImageEmbedder = VisionFeaturePrintEmbedder()) {
@@ -73,6 +75,7 @@ final class ScanPipeline: @unchecked Sendable {
 
         var segmenter = BatchSegmenter<[Float]>(config: config, distance: EmbeddingMath.distance)
         var assetsByID: [String: PHAsset] = [:]
+        var recentIDs: [String] = []   // the open batch is always within the last maxBatch photos
         var index = 0
 
         while index < result.count {
@@ -85,6 +88,8 @@ final class ScanPipeline: @unchecked Sendable {
             for asset in chunk {
                 if Task.isCancelled { return }
                 assetsByID[asset.localIdentifier] = asset
+                recentIDs.append(asset.localIdentifier)
+                if recentIDs.count > config.maxBatch { recentIDs.removeFirst(recentIDs.count - config.maxBatch) }
                 let entry = BatchSegmenter<[Float]>.Entry(photo: PhotoLibraryService.photoItem(for: asset),
                                                           embedding: embeddings[asset.localIdentifier])
                 progress.scanned += 1
@@ -94,8 +99,8 @@ final class ScanPipeline: @unchecked Sendable {
             }
             continuation.yield(.progress(progress))
             // Keep memory bounded: only assets of the open batch can still be needed.
-            if assetsByID.count > Self.chunkSize * 4 {
-                let keep = Set(chunk.suffix(config.maxBatch).map(\.localIdentifier))
+            if assetsByID.count > config.maxBatch * 4 {
+                let keep = Set(recentIDs)
                 assetsByID = assetsByID.filter { keep.contains($0.key) }
             }
         }
@@ -144,7 +149,7 @@ final class ScanPipeline: @unchecked Sendable {
 
         let computed = await parallelMap(todo) { [embedder] asset -> (String, Date, [Float])? in
             do {
-                let v = try await embedder.embedding(for: asset)
+                let v = try await withTimeout(seconds: Self.perPhotoTimeout) { try await embedder.embedding(for: asset) }
                 return (asset.localIdentifier, asset.modificationDate ?? .distantPast, v)
             } catch {
                 print("Embedding failed for \(asset.localIdentifier): \(error)")
@@ -175,7 +180,8 @@ final class ScanPipeline: @unchecked Sendable {
         }
         let computed = await parallelMap(todo) { asset -> (String, QualitySignals)? in
             do {
-                return (asset.localIdentifier, try await QualityAnalyzer.analyze(asset))
+                let q = try await withTimeout(seconds: Self.perPhotoTimeout) { try await QualityAnalyzer.analyze(asset) }
+                return (asset.localIdentifier, q)
             } catch {
                 print("Quality analysis failed for \(asset.localIdentifier): \(error)")
                 return nil

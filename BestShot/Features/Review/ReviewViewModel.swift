@@ -35,6 +35,8 @@ final class ReviewViewModel {
     private var consumeTask: Task<Void, Never>?
     private let env: AppEnvironment
     private var started = false
+    private(set) var start: Date?
+    private var stopped = false
 
     init(env: AppEnvironment) {
         self.env = env
@@ -54,6 +56,7 @@ final class ReviewViewModel {
     func start(since: Date?) {
         guard !started else { return }
         started = true
+        start = since
         UIApplication.shared.isIdleTimerDisabled = true
         let settings = env.settings
         let reasoner: Reasoner = settings.useFoundationModels ? FoundationModelReasoner() : TemplateReasonerAdapter()
@@ -65,11 +68,26 @@ final class ReviewViewModel {
                 guard let self else { return }
                 self.handle(event)
             }
+            self?.streamEnded()
+        }
+    }
+
+    /// The scan stream can end without `.finished` (cancelled, or the scan task exited early).
+    /// Never leave the user on "Finding the next batch…" with nothing coming.
+    private func streamEnded() {
+        guard !stopped, !scanFinished else { return }
+        print("Scan stream ended early at \(progress.scanned)/\(progress.total)")
+        scanFinished = true
+        if currentBatch == nil {
+            advance()
+            errorMessage = "Scanning stopped early (\(progress.scanned) of \(progress.total) photos). Start again to continue; already-scanned photos are cached."
         }
     }
 
     /// Back / leaving mid-flow: stop the pipeline. The current batch is NOT recorded as skipped.
     func stop() {
+        guard !stopped else { return }
+        stopped = true
         pipeline?.cancel()
         consumeTask?.cancel()
         ImageLoader.shared.stopCachingAll()

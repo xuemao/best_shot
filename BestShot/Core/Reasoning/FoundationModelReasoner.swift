@@ -15,7 +15,7 @@ struct FoundationModelReasoner: Reasoner {
         Use ONLY the provided facts. Be concise and warm. No emojis.
         """
 
-    var timeout: Duration = .seconds(3)
+    var timeoutSeconds: Double = 3
 
     static var isAvailable: Bool {
         if case .available = SystemLanguageModel.default.availability { return true }
@@ -47,26 +47,17 @@ struct FoundationModelReasoner: Reasoner {
             Facts:
             \(factLines)
             """
-        let timeout = self.timeout
-        let generated: String? = await withTaskGroup(of: String?.self) { group in
-            group.addTask {
-                do {
-                    // A fresh session per batch keeps the context small.
-                    let session = LanguageModelSession(instructions: Self.instructions)
-                    let response = try await session.respond(to: prompt, generating: PhotoReason.self)
-                    return response.content.text
-                } catch {
-                    print("FoundationModels failed: \(error)")
-                    return nil
-                }
+        let generated: String?
+        do {
+            generated = try await withTimeout(seconds: timeoutSeconds) {
+                // A fresh session per batch keeps the context small.
+                let session = LanguageModelSession(instructions: Self.instructions)
+                let response = try await session.respond(to: prompt, generating: PhotoReason.self)
+                return response.content.text
             }
-            group.addTask {
-                try? await Task.sleep(for: timeout)
-                return nil
-            }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+        } catch {
+            print("FoundationModels failed, using template: \(error)")
+            generated = nil
         }
         guard let text = generated?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
             return fallback

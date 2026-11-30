@@ -1,11 +1,13 @@
 import SwiftUI
 import BestShotCore
 
+/// The review session (scan pipeline) is owned by HomeView and lives until the user navigates back,
+/// so switching tabs or opening the viewer doesn't stop the scan.
 struct ReviewFlowView: View {
     let start: Date?
+    let model: ReviewViewModel
 
     @Environment(AppEnvironment.self) private var env
-    @State private var model: ReviewViewModel?
     @State private var viewer: ViewerTarget?
 
     struct ViewerTarget: Identifiable {
@@ -14,26 +16,9 @@ struct ReviewFlowView: View {
     }
 
     var body: some View {
-        Group {
-            if let model {
-                content(model)
-                    .toast(Binding(get: { model.toast }, set: { model.toast = $0 }))
-            } else {
-                ProgressView()
-            }
-        }
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if model == nil {
-                let m = ReviewViewModel(env: env)
-                model = m
-                m.start(since: start)
-            }
-        }
-        .onDisappear {
-            // Presenting the full-screen viewer also triggers onDisappear; only stop when leaving the flow.
-            if viewer == nil { model?.stop() }
-        }
+        content(model)
+            .toast(Binding(get: { model.toast }, set: { model.toast = $0 }))
+            .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder

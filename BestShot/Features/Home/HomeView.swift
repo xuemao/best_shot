@@ -3,12 +3,13 @@ import Photos
 import BestShotCore
 
 struct HomeView: View {
+    @Environment(AppEnvironment.self) private var env
+    @State private var review: ReviewViewModel?
     @AppStorage("useStartDate") private var useStartDate = false
     @AppStorage("startDate") private var startDateInterval: Double = Date().timeIntervalSince1970
     @State private var showReview = false
     @State private var permissionAlert: PermissionAlert?
     @State private var lastRun = LastRunInfo.load()
-    @State private var reviewID = UUID()
 
     enum PermissionAlert: Identifiable {
         case denied, limited
@@ -57,11 +58,16 @@ struct HomeView: View {
         }
         .navigationTitle("Best Shot")
         .navigationDestination(isPresented: $showReview) {
-            ReviewFlowView(start: effectiveStart)
-                .id(reviewID)
+            if let review {
+                ReviewFlowView(start: review.start, model: review)
+            }
         }
         .onChange(of: showReview) { _, shown in
-            if !shown { lastRun = LastRunInfo.load() }
+            guard !shown else { return }
+            // Back (or "Back to Home"): this is the only place a review session is stopped.
+            review?.stop()
+            review = nil
+            lastRun = LastRunInfo.load()
         }
         .alert(item: $permissionAlert) { kind in
             switch kind {
@@ -92,7 +98,10 @@ struct HomeView: View {
     }
 
     private func openReview() {
-        reviewID = UUID()
+        review?.stop()
+        let model = ReviewViewModel(env: env)
+        model.start(since: effectiveStart)
+        review = model
         showReview = true
     }
 }

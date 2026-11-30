@@ -420,8 +420,10 @@ actor ScanPipeline {
    - (c) `yield`.
 5. **Backpressure:** stay at most **3 analyzed batches ahead** of the user. Hidden batches don't count.
 6. **Concurrency:** a `TaskGroup` with up to 4 parallel extractions. Drop to 1 when `ProcessInfo.thermalState >= .serious`.
-7. **Foreground only in v1.** `isIdleTimerDisabled = true` during review. (v2: `BGProcessingTask` to pre-compute embeddings overnight while charging.)
-8. **Prewarm Foundation Models** (`session.prewarm()`) when the review flow opens.
+7. **Never stall.** Every per-photo step (iCloud download, Vision, embedding) has a 60 s timeout; a photo that times out is skipped and logged. The Foundation Models call has a hard 3 s timeout even if it ignores cancellation. If the stream ends without finishing, the UI shows the summary with a "Scanning stopped early" message instead of waiting forever.
+8. **Session lifetime.** The scan belongs to the review session, which is created when you tap Start and stopped only when you navigate Back. Switching tabs or opening the viewer doesn't stop it.
+9. **Foreground only in v1.** `isIdleTimerDisabled = true` during review. (v2: `BGProcessingTask` to pre-compute embeddings overnight while charging.)
+10. **Prewarm Foundation Models** (`session.prewarm()`) when the review flow opens.
 
 Target time to first batch: under 2 seconds.
 
