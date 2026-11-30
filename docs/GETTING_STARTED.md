@@ -193,10 +193,14 @@ cd ~/code/best_shot/BestShotCore && swift test
 ### Try it in the Simulator
 Pick an **iPhone 17 Pro** simulator as the destination and press ⌘R. Drag photos from Finder onto the simulator window to add them to its Photos library. Vision results and speed differ from a real phone, so use the simulator for UI checks only.
 
-### Making signing stick
-`project.yml` regenerates `BestShot.xcodeproj` when we add files, which resets your Team choice. To make it permanent:
-1. Find your Team ID: Xcode → **Settings → Accounts →** select your Apple ID → the team's ID (10 characters), or after selecting your team in Signing & Capabilities, it's the `DEVELOPMENT_TEAM` value under **Build Settings**.
-2. Send it to me (it isn't secret) and I'll put it in `project.yml` as `DEVELOPMENT_TEAM`.
+### Signing and the project file
+Your Team ID (`S2ZM6L4D6G`) is set in `project.yml`, so `BestShot.xcodeproj` already has it and you don't need to pick a team in Xcode. Building shouldn't change any tracked file.
+
+If `git status` ever shows `BestShot.xcodeproj` as modified after you build, Xcode rewrote it because a setting in the UI differed from the file. Don't commit it. Discard it with:
+```bash
+git checkout -- BestShot.xcodeproj
+```
+and ask for the setting to be added to `project.yml` instead. `project.yml` is the source of truth; the `.xcodeproj` is generated from it.
 
 To regenerate the project yourself after editing `project.yml`:
 ```bash

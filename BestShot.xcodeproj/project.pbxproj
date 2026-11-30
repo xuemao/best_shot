@@ -291,7 +291,7 @@
 				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					56A3A1FE743491BE8CC16903 = {
-						DevelopmentTeam = "";
+						DevelopmentTeam = S2ZM6L4D6G;
 						ProvisioningStyle = Automatic;
 					};
 				};
@@ -373,7 +373,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = S2ZM6L4D6G;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.0;
 				SDKROOT = iphoneos;
@@ -397,7 +397,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.xuemao.bestshot;
-				PRODUCT_NAME = "Best Shot";
+				PRODUCT_NAME = BestShot;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Debug;
@@ -417,7 +417,7 @@
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = UIInterfaceOrientationPortrait;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				PRODUCT_BUNDLE_IDENTIFIER = com.xuemao.bestshot;
-				PRODUCT_NAME = "Best Shot";
+				PRODUCT_NAME = BestShot;
 				TARGETED_DEVICE_FAMILY = 1;
 			};
 			name = Release;
@@ -427,7 +427,7 @@
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
-				DEVELOPMENT_TEAM = "";
+				DEVELOPMENT_TEAM = S2ZM6L4D6G;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
 				MARKETING_VERSION = 1.0;
 				SDKROOT = iphoneos;
