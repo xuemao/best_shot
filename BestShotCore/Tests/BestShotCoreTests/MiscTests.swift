@@ -216,3 +216,17 @@ final class ReviewedFilterTests: XCTestCase {
         XCTAssertTrue(reviewed.shouldHide(["k1", "s1", "s2"]))
     }
 }
+
+final class BurstBatchTests: XCTestCase {
+    func testBurstFrameCount() {
+        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+        let photos = [
+            PhotoItem(id: "a", creationDate: t0, burstIdentifier: "B"),
+            PhotoItem(id: "b", creationDate: t0.addingTimeInterval(0.1), burstIdentifier: "B"),
+            PhotoItem(id: "c", creationDate: t0.addingTimeInterval(3)),
+        ]
+        let batch = AnalyzedBatch(photos: photos, signals: [:], scores: [:], bestID: "a", runnerUpID: nil,
+                                  confidence: 1, reason: "", reasonFacts: [], sceneType: .general)
+        XCTAssertEqual(batch.burstFrameCount, 2)
+    }
+}

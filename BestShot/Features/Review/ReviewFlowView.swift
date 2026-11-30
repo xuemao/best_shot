@@ -57,8 +57,9 @@ struct ReviewFlowView: View {
                     .font(.subheadline.weight(.semibold))
                 Text(first.creationDate.formatted(date: .omitted, time: .shortened))
                     .font(.caption)
-                Text(model.scanFinished ? "Batch \(model.batchNumber) · \(batch.photos.count) photos"
-                     : "Batch \(model.batchNumber) · \(batch.photos.count) photos · scanning…")
+                Text("Batch \(model.batchNumber) · \(batch.photos.count) photos"
+                     + (batch.burstFrameCount > 0 ? " · burst" : "")
+                     + (model.scanFinished ? "" : " · scanning…"))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
             }

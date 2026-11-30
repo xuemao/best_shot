@@ -45,8 +45,23 @@ enum PhotoLibraryService {
         )
     }
 
+    /// Options for looking assets up by ID. Without `includeAllBurstAssets`, PhotoKit silently drops every
+    /// burst frame except the representative one, so hidden burst frames found by the scan would
+    /// "not exist": no thumbnail, no delete prompt, and wrongly purged from skip/kept memory.
+    static var lookupOptions: PHFetchOptions {
+        let opts = PHFetchOptions()
+        opts.includeAllBurstAssets = true
+        opts.includeHiddenAssets = true
+        return opts
+    }
+
+    /// Every asset lookup by ID must go through here (or use `lookupOptions`).
+    static func fetchResult(for ids: [String]) -> PHFetchResult<PHAsset> {
+        PHAsset.fetchAssets(withLocalIdentifiers: ids, options: lookupOptions)
+    }
+
     static func assets(for ids: [String]) -> [PHAsset] {
-        let result = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
+        let result = fetchResult(for: ids)
         var out: [PHAsset] = []
         result.enumerateObjects { asset, _, _ in out.append(asset) }
         return out

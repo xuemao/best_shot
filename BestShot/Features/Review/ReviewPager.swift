@@ -80,6 +80,13 @@ struct ReviewPager: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .lineLimit(3)
+            if batch.burstFrameCount > 0 {
+                Label("Includes \(batch.burstFrameCount) burst frames. Most are hidden in the Photos grid (open the burst and tap Select… to see them) but still use storage.",
+                      systemImage: "square.stack.3d.down.right")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(3)
+            }
             if let other = batch.closeCallWith, let ai = batch.displayIndex(of: batch.bestID) {
                 Label("Close call: photos \(min(ai, other)) and \(max(ai, other)) are very similar",
                       systemImage: "equal.circle")

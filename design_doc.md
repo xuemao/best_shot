@@ -1,6 +1,6 @@
 # Best Shot Picker: Product and Technical Design Doc
 
-**Version:** 1.5 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
+**Version:** 1.6 · **Date:** November 29, 2026 · **Platform:** iOS 26+ (iPhone 17 Pro), SwiftUI
 **Status:** Ready for implementation
 
 > **Before you start:** The model and framework research in this doc comes from the author's knowledge, not a live web survey. Check items marked **⚠️ Verify** against current Apple docs and Hugging Face before you build. The core design uses stable Apple frameworks (PhotoKit, Vision, Core Image, Accelerate), so the risk is low.
@@ -8,6 +8,11 @@
 ---
 
 ## 0. Changelog and decisions
+
+### v1.6 changes
+| # | Decision | Effect on the design |
+|---|---|---|
+| D12 | **Deduplicate bursts too, including hidden burst frames.** | Every lookup by ID uses `includeAllBurstAssets` (§7.8, §7.11). Without it PhotoKit only returns a burst's representative frame, which broke thumbnails ("Tap to retry"), made Confirm delete nothing without a prompt, and dropped hidden frames from skip/kept memory so the batch came back. Batches with burst frames get a "burst" subtitle and a short explanation (§4.2). Deletion fails loudly if no photo can be found. |
 
 ### v1.5 changes
 | # | Decision | Effect on the design |
@@ -253,7 +258,7 @@ TabView
 |---|---|
 | Videos | Excluded |
 | Screenshots | Excluded (`mediaSubtypes.photoScreenshot`) |
-| Burst photos | Include all frames (`includeAllBurstAssets`). The same burst ID always means the same batch. |
+| Burst photos (D12) | Include all frames (`includeAllBurstAssets`), including the hidden ones that only show in the burst's "Select…" view. They take storage, so deleting them is the point. The same burst ID always means the same batch (max 30; longer bursts split). Subtitle says "· burst" and a caption explains the hidden frames. |
 | Live Photos | Treated as stills. Deleting removes the whole Live Photo. |
 | Swipe-back gesture in the review screen (D11) | Disabled; left/right swipes page through photos. Leave with the Back button. Re-enabled on other screens. |
 | No photo selected | Confirm is disabled ("Select photos to keep"); Skip and Delete all still work |
@@ -598,7 +603,8 @@ close(current) at end
   1. Request the target size with network access (opportunistic: a degraded preview shows first). The final callback is always handled, including `image == nil` with `PHImageErrorKey`, cancellation and `PHImageResultIsInCloudKey`.
   2. On failure or after 45 s: request a 240px version without network access (local derivative).
   3. If there's still no image: "Tap to retry" placeholder. Log the asset ID, the error and whether network was allowed.
-  - Likely causes: iCloud-only originals ("Optimize iPhone Storage") with no usable network (cellular data off for Photos, Low Power Mode, throttling), or assets deleted on another device after the scan.
+  - Likely causes: iCloud-only originals ("Optimize iPhone Storage") with no usable network (cellular data off for Photos, Low Power Mode, throttling), or assets deleted on another device after the scan. (The first real-world case turned out to be hidden burst frames looked up without burst-aware options; see D12.)
+- **Lookups by ID (D12):** every `PHAsset.fetchAssets(withLocalIdentifiers:)` call goes through `PhotoLibraryService.fetchResult(for:)`, which sets `includeAllBurstAssets = true` and `includeHiddenAssets = true`. With default options PhotoKit silently returns only the representative frame of a burst, so the hidden frames found by the scan would look like they don't exist (no image, no delete, purged from memory by housekeeping).
 - Pass the correct `CGImagePropertyOrientation` to every Vision and CIDetector call. Wrong orientation is a common cause of missed faces.
 
 #### 7.9 Skip and kept memory (decisions D3, D8)
@@ -705,6 +711,7 @@ func delete(_ ids: [String]) async throws -> Int {
 ```
 
 - One system prompt per batch (D2). If you cancel, an error is thrown. Catch it, stay on the batch, and record nothing.
+- Fetch the assets with burst-aware options (D12). If fewer are found than requested, log it. If **none** are found, throw an error instead of reporting success: iOS shows no prompt for an empty delete, so a silent "success" would hide the bug and record the batch as done.
 - After a successful deletion: write a `ReviewRecord`, remove the `CachedFeature` rows for the deleted assets, and advance.
 - **`DRY_RUN_DELETE`** build flag or Debug toggle: log instead of deleting (use it during development).
 - **Storage freed:** adds up `PHAssetResource` sizes. The common approach reads the undocumented `fileSize` key. That's fine for personal use; replace it with an estimate before an App Store release.
@@ -800,6 +807,7 @@ let obs = try await CalculateImageAestheticsScoresRequest().perform(on: cg)
   - scoring normalization and penalties
   - face tracking
   - template reasons
+- **Bursts (D12):** a burst batch's hidden frames load, delete (one prompt) and stay remembered after relaunch housekeeping; a delete that finds no assets shows an error and records nothing.
 - **Kept memory (D8):** a confirmed batch's kept photos re-forming a batch → hidden; kept + skipped mix → hidden; kept + a new photo → shown; clear kept → shown again.
 - **Skip memory:**
   - skipped batch hidden on the next run

@@ -193,6 +193,12 @@ public struct AnalyzedBatch: Identifiable, Sendable {
         photos.firstIndex { $0.id == id }.map { $0 + 1 }
     }
 
+    /// Number of photos that are frames of a burst (held shutter). Most burst frames are hidden in the
+    /// Photos grid — you only see them via the burst's "Select…" — but they still use storage.
+    public var burstFrameCount: Int {
+        photos.filter { $0.burstIdentifier != nil }.count
+    }
+
     public var closeCallWith: Int? {
         for fact in reasonFacts { if case .closeCall(let other) = fact { return other } }
         return nil
